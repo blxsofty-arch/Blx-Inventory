@@ -11,12 +11,15 @@ import {
   Sparkles, 
   Info, 
   Layers, 
+  MapPin, 
   Check, 
   X,
   AlertCircle
 } from 'lucide-react';
 import { optimizeImageFile, MAX_IMAGES_PER_PROPERTY } from '../services/imageOptimizer';
 import { api } from '../api/client';
+
+import LandPlotQuestionnaire, { calculateLandValue } from '../components/LandPlotQuestionnaire';
 
 const COMMON_AMENITIES_PRESETS = [
   'Clubhouse',
@@ -49,6 +52,9 @@ export default function AddProperty({ onBack, onSave, initialData }) {
     developer: 'BLX Curated Partner',
     status: 'Available',
     original_url: '',
+    google_maps_url: '',
+    latitude: '',
+    longitude: '',
     description: '',
     amenities: [],
     images: []
@@ -61,6 +67,46 @@ export default function AddProperty({ onBack, onSave, initialData }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  const defaultLandDetails = {
+    hero_headline: '',
+    primary_location: '',
+    executive_pitch: '',
+    status_badges: ['A-Khata', 'E-Aasthi', 'East Facing', 'Clear Title'],
+    prepared_for: ['HNI Investors', 'Institutional Investors', 'Fund Managers'],
+    investment_overview: '',
+    net_buildable_area: '',
+    area_unit: 'Sq. Ft.',
+    price_per_sqft: '',
+    indicative_total_value: '₹0',
+    indicative_total_value_numeric: 0,
+    formula_display: '',
+    highlight_tenure: '',
+    highlight_khata: '',
+    highlight_frontage: '',
+    highlight_roi: '',
+    highlight_classes: '',
+    investment_thesis: '',
+    location_headline: '',
+    corridor_overview: '',
+    demo_resident_profile: '',
+    demo_growth_trigger: '',
+    demo_footfall_driver: '',
+    site_full_address: '',
+    site_landmarks: '',
+    location_thesis: '',
+    property_type_tenure: '',
+    facing: 'East',
+    net_plot_area_secondary: '',
+    frontage: '',
+    depth_sides: '',
+    buffer_size: '',
+    buffer_type: '',
+    khata_status: '',
+    rate_display_str: '',
+  };
+
+  const [landDetails, setLandDetails] = useState(defaultLandDetails);
 
   useEffect(() => {
     if (initialData) {
@@ -76,12 +122,39 @@ export default function AddProperty({ onBack, onSave, initialData }) {
         developer: initialData.developer || 'BLX Curated Partner',
         status: initialData.status || 'Available',
         original_url: initialData.original_url || '',
+        google_maps_url: initialData.google_maps_url || '',
+        latitude: initialData.latitude || '',
+        longitude: initialData.longitude || '',
         description: initialData.description || '',
         amenities: Array.isArray(initialData.amenities) ? initialData.amenities : [],
         images: Array.isArray(initialData.images) && initialData.images.length > 0
           ? initialData.images
           : []
       });
+
+      // Populate land details if available
+      let ld = initialData.land_details;
+      if (!ld && typeof initialData.description === 'string' && initialData.description.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(initialData.description);
+          if (parsed && (parsed.__is_land_plot || parsed.is_land_plot)) {
+            ld = parsed;
+          }
+        } catch {}
+      }
+
+      if (ld) {
+        setLandDetails((prev) => ({ ...prev, ...ld }));
+      } else if (initialData.property_type === 'Plot' || initialData.property_type === 'Land') {
+        setLandDetails((prev) => ({
+          ...prev,
+          hero_headline: initialData.name || prev.hero_headline,
+          primary_location: initialData.location || prev.primary_location,
+          location_headline: initialData.location ? `Why ${initialData.location}` : prev.location_headline,
+          property_type_tenure: `${initialData.property_type} (freehold, outright sale)`,
+          site_full_address: initialData.location || '',
+        }));
+      }
     }
   }, [initialData]);
 
@@ -236,13 +309,23 @@ export default function AddProperty({ onBack, onSave, initialData }) {
     setErrorMessage('');
     setSuccessMessage('');
 
-    if (!formData.name.trim()) {
-      setErrorMessage('Please enter the Property Name.');
+    const isLandPlot = formData.property_type === 'Land' || formData.property_type === 'Plot';
+
+    const submissionName = isLandPlot 
+      ? (landDetails.hero_headline?.trim() || formData.name?.trim())
+      : formData.name?.trim();
+
+    const submissionLocation = isLandPlot
+      ? (landDetails.primary_location?.trim() || formData.location?.trim())
+      : formData.location?.trim();
+
+    if (!submissionName) {
+      setErrorMessage(`Please enter the ${isLandPlot ? 'Hero Headline (Property Name)' : 'Property Name'}.`);
       return;
     }
 
-    if (!formData.location.trim()) {
-      setErrorMessage('Please enter the Property Location.');
+    if (!submissionLocation) {
+      setErrorMessage(`Please enter the ${isLandPlot ? 'Primary Location Title' : 'Property Location'}.`);
       return;
     }
 
@@ -273,7 +356,27 @@ export default function AddProperty({ onBack, onSave, initialData }) {
 
     try {
       setIsSubmitting(true);
-      await onSave({ ...formData, images: finalImages }, initialData?.id);
+      const payloadToSave = {
+        ...formData,
+        name: submissionName,
+        location: submissionLocation,
+        images: finalImages,
+      };
+
+      if (isLandPlot) {
+        const fullLandDetails = {
+          ...landDetails,
+          hero_headline: submissionName,
+          primary_location: submissionLocation,
+        };
+        payloadToSave.land_details = fullLandDetails;
+        payloadToSave.description = JSON.stringify({ ...fullLandDetails, __is_land_plot: true });
+        if (Array.isArray(landDetails.status_badges) && landDetails.status_badges.length > 0) {
+          payloadToSave.amenities = landDetails.status_badges;
+        }
+      }
+
+      await onSave(payloadToSave, initialData?.id);
       setSuccessMessage(isEditing ? 'Property successfully updated!' : 'New property successfully added to inventory!');
       setTimeout(() => {
         onBack();
@@ -283,6 +386,8 @@ export default function AddProperty({ onBack, onSave, initialData }) {
       setIsSubmitting(false);
     }
   };
+
+  const isLandPlot = formData.property_type === 'Land' || formData.property_type === 'Plot';
 
   return (
     <div className="add-property-page">
@@ -373,6 +478,79 @@ export default function AddProperty({ onBack, onSave, initialData }) {
       )}
 
       <form onSubmit={handleSubmit}>
+        {isLandPlot ? (
+          <>
+            {/* Classification & Status Bar for Land / Plot */}
+            <div className="form-section-card" style={{ marginBottom: '1.25rem' }}>
+              <div className="form-section-header">
+                <Layers size={20} style={{ color: 'var(--primary)' }} />
+                <div>
+                  <h3>Property Classification</h3>
+                  <p>Dedicated Shared Land &amp; Plot Investment Questionnaire</p>
+                </div>
+              </div>
+              <div className="form-grid-3">
+                <div className="form-group">
+                  <label className="form-label">Property Type</label>
+                  <select
+                    className="form-select"
+                    value={formData.property_type}
+                    onChange={(e) => handleChange('property_type', e.target.value)}
+                  >
+                    <option value="Land">Land</option>
+                    <option value="Plot">Plot</option>
+                    <option value="Residential">Residential</option>
+                    <option value="Commercial">Commercial</option>
+                    <option value="Apartment">Apartment</option>
+                    <option value="Villa">Villa</option>
+                    <option value="Penthouse">Penthouse</option>
+                  </select>
+                  <span className="form-label-hint">Land and Plot share common structure with separate identities</span>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Developer / Builder / Partner</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. BLX Curated Land Partner, Brigade Group"
+                    value={formData.developer}
+                    onChange={(e) => handleChange('developer', e.target.value)}
+                  />
+                  <span className="form-label-hint">Representing entity or land partner</span>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Availability / Status</label>
+                  <select
+                    className="form-select"
+                    value={formData.status}
+                    onChange={(e) => handleChange('status', e.target.value)}
+                  >
+                    <option value="Available">Available (Active Opportunity)</option>
+                    <option value="On-Hold">On-Hold (Under Negotiation)</option>
+                    <option value="Sold">Sold (Closed / Transacted)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* 4-Page Land & Plot Questionnaire */}
+            <LandPlotQuestionnaire 
+              propertyType={formData.property_type}
+              landData={landDetails}
+              onChange={(updates) => setLandDetails(prev => ({ ...prev, ...updates }))}
+              onTopLevelSync={(synced) => {
+                setFormData(prev => ({
+                  ...prev,
+                  ...synced,
+                  property_type: prev.property_type
+                }));
+              }}
+            />
+          </>
+        ) : (
+          <>
         {/* ===================================================================
             SECTION 1: Basic Information
             =================================================================== */}
@@ -472,6 +650,7 @@ export default function AddProperty({ onBack, onSave, initialData }) {
                 <option value="Villa">Villa</option>
                 <option value="Penthouse">Penthouse</option>
                 <option value="Plot">Plot</option>
+                <option value="Land">Land</option>
               </select>
             </div>
 
@@ -673,6 +852,66 @@ export default function AddProperty({ onBack, onSave, initialData }) {
             </div>
           )}
         </div>
+          </>
+        )}
+
+        <>
+          {/* ===================================================================
+              SECTION 4.5: Google Maps Location
+              =================================================================== */}
+          <div className="form-section-card" style={{ marginBottom: '1.25rem' }}>
+              <div className="form-section-header">
+                <MapPin size={20} style={{ color: 'var(--primary)' }} />
+                <div>
+                  <h3>Google Maps Location</h3>
+                  <p>Attach a shareable Google Maps link or coordinates so clients can open the exact property location.</p>
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Google Maps Share Link</label>
+                <input
+                  type="url"
+                  className="form-input"
+                  placeholder="https://maps.app.goo.gl/... or https://www.google.com/maps/..."
+                  value={formData.google_maps_url}
+                  onChange={(e) => handleChange('google_maps_url', e.target.value)}
+                />
+                <span className="form-label-hint">Paste a Google Maps share link for this property</span>
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.65rem' }}>
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label">Latitude</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. 12.9716"
+                    value={formData.latitude}
+                    onChange={(e) => handleChange('latitude', e.target.value)}
+                  />
+                  <span className="form-label-hint">Latitude coordinate</span>
+                </div>
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label">Longitude</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="e.g. 77.5946"
+                    value={formData.longitude}
+                    onChange={(e) => handleChange('longitude', e.target.value)}
+                  />
+                  <span className="form-label-hint">Longitude coordinate</span>
+                </div>
+              </div>
+
+              {(!formData.google_maps_url && (!formData.latitude || !formData.longitude)) && (
+                <span className="form-label-hint" style={{ marginTop: '0.5rem', display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  Either a Google Maps link OR both latitude and longitude is sufficient.
+                </span>
+              )}
+            </div>
+        </>
 
         {/* ===================================================================
             SECTION 5: Direct Property Photo Upload

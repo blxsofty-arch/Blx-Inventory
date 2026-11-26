@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
+import { getPropertyGoogleMapsUrl } from '../services/googleMaps';
 import ImageGallery from '../components/ImageGallery';
 import WhatsAppIcon from '../components/WhatsAppIcon';
 import { useAuth } from '../context/AuthContext';
@@ -20,7 +21,8 @@ import {
   PhoneCall,
   Calendar,
   FileDown,
-  Mail
+  Mail,
+  ExternalLink
 } from 'lucide-react';
 
 export default function PropertyDetails({ 
@@ -108,6 +110,7 @@ export default function PropertyDetails({
   }
 
   const statusKey = (property.status || 'Available').toLowerCase().replace(' ', '-');
+  const googleMapsUrl = getPropertyGoogleMapsUrl(property);
 
   return (
     <div>
@@ -184,16 +187,16 @@ export default function PropertyDetails({
             <span>{isGenerating ? 'Generating Brochure...' : 'Download Brochure'}</span>
           </button>
 
-          {/* WhatsApp Brochure Share */}
+          {/* WhatsApp Direct Contact */}
           <button
             type="button"
             className="btn btn-whatsapp"
             onClick={() => onShareWhatsApp(property)}
             disabled={isSharing}
-            title="Generate PDF brochure & Share on WhatsApp"
+            title="Chat with BLX Realty on WhatsApp"
           >
             <WhatsAppIcon size={16} />
-            <span>{isSharing ? 'Generating Brochure...' : 'Share Brochure'}</span>
+            <span>{isSharing ? 'Connecting...' : 'WhatsApp'}</span>
           </button>
 
           {/* Email Brochure Share */}
@@ -342,6 +345,32 @@ export default function PropertyDetails({
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', lineHeight: '1.6', marginBottom: '1rem' }}>
               {property.location}
             </p>
+
+            {googleMapsUrl && (
+              <a
+                href={googleMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  marginBottom: '1rem',
+                  color: 'var(--primary)',
+                  fontSize: '0.88rem',
+                  fontWeight: 600,
+                  textDecoration: 'none',
+                  border: '1px solid var(--primary)',
+                  padding: '0.5rem 0.9rem',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--primary-subtle)',
+                }}
+              >
+                <ExternalLink size={14} style={{ flexShrink: 0 }} />
+                <span>View Location on Google Maps</span>
+              </a>
+            )}
+
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
               <div className="spec-box">
                 <div className="spec-box-label">Corridor</div>
@@ -429,16 +458,17 @@ export default function PropertyDetails({
               </button>
             </div>
 
-            {/* Direct WhatsApp Share Button */}
+            {/* Direct WhatsApp Contact Button */}
             <button
               type="button"
               className="btn btn-whatsapp"
               style={{ width: '100%', padding: '0.7rem 1rem', fontSize: '0.88rem', marginBottom: '1.25rem' }}
               onClick={() => onShareWhatsApp(property)}
               disabled={isSharing}
+              title="Chat with BLX Realty on WhatsApp"
             >
               <WhatsAppIcon size={17} />
-              <span>{isSharing ? 'Sharing Brochure...' : 'Share PDF on WhatsApp'}</span>
+              <span>{isSharing ? 'Connecting...' : 'Chat on WhatsApp'}</span>
             </button>
 
             {/* Sales Advisor Consultation Guide */}
@@ -451,7 +481,7 @@ export default function PropertyDetails({
                 <li>Confirm client preferred move-in / possession timeline.</li>
                 <li>Highlight project developer reputation ({property.developer || 'BLX Partner'}).</li>
                 <li>Mention 100% legal verification and clean title assurance.</li>
-                <li>Share brochure instantly to buyer's WhatsApp number.</li>
+                <li>Connect directly with BLX Realty advisory on WhatsApp (+91 8197773166).</li>
               </ul>
             </div>
           </div>

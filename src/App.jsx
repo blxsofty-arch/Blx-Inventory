@@ -145,12 +145,14 @@ function AppContent() {
       const filename = await generatePropertyPdf(property);
       setShareToast({
         type: 'success',
+        title: 'Brochure Downloaded',
         message: `Brochure "${filename}" generated and downloaded successfully.`,
       });
     } catch (err) {
       console.error('Failed to generate PDF brochure:', err);
       setShareToast({
         type: 'error',
+        title: 'Brochure Generation Failed',
         message: err.message || 'Failed to generate PDF brochure. Please try again.',
       });
     } finally {
@@ -158,21 +160,27 @@ function AppContent() {
     }
   };
 
-  // WhatsApp Share Workflow Handler
+  // WhatsApp Share / Contact Handler
   const handleShareWhatsApp = async (property) => {
     if (sharingPropertyId) return;
     try {
-      setSharingPropertyId(property.id);
+      const propId = property?.id || 'general';
+      setSharingPropertyId(propId);
       const { filename } = await sharePropertyOnWhatsApp(property);
       setShareToast({
         type: 'success',
-        message: `Brochure "${filename}" downloaded. WhatsApp opened with property greeting message.`,
+        title: 'Brochure Downloaded & WhatsApp Ready',
+        message: property?.name
+          ? `Brochure "${filename || property.name}" downloaded. WhatsApp opened in a separate tab with pre-filled greeting.`
+          : 'Brochure downloaded. WhatsApp opened in a separate tab.',
+        showAttachmentReminder: true,
       });
     } catch (err) {
-      console.error('Failed to share property on WhatsApp:', err);
+      console.error('Failed to open WhatsApp & download brochure:', err);
       setShareToast({
         type: 'error',
-        message: err.message || 'Failed to generate PDF brochure. Please try again.',
+        title: 'WhatsApp Share Failed',
+        message: err.message || 'Failed to process WhatsApp share. Please try again.',
       });
     } finally {
       setSharingPropertyId(null);

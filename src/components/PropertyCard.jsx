@@ -220,10 +220,10 @@ export default function PropertyCard({
             style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem' }}
             onClick={() => onShareWhatsApp && onShareWhatsApp(property)}
             disabled={isSharing}
-            title="Generate brochure & share on WhatsApp"
+            title="Download brochure & share on WhatsApp"
           >
             <WhatsAppIcon size={13} />
-            <span>{isSharing ? 'Generating...' : 'WhatsApp'}</span>
+            <span>{isSharing ? 'Sharing...' : 'WhatsApp'}</span>
           </button>
 
           <button

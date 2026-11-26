@@ -1,3 +1,6 @@
+/**
+ * BLX Realty – Customer & Client Share Services (Email & WhatsApp)
+ */
 import { generatePropertyPdf } from './pdfGenerator.js';
 
 /**
@@ -101,64 +104,143 @@ export async function sharePropertyViaEmail(property, emailOrOptions, legacyOpti
 }
 
 /**
- * Constructs the prefilled WhatsApp customer message according to BLX Realty specifications
- * @param {Object} property 
+ * Builds the pre-written customer greeting message for WhatsApp chat.
+ * Dynamically populates the property name and location based on the property being viewed.
+ * For general pages, uses a suitable generic greeting.
+ *
+ * @param {Object} [property] - Optional property object
  * @returns {string}
  */
 export function buildWhatsAppMessage(property) {
-  const parts = [
-    'Hello! Greetings from BLX Realty.\n',
-    `Please find the property details for ${property.name} in ${property.location}.\n`,
-  ];
+  if (property && property.name && typeof property.name === 'string' && property.name.trim() !== '') {
+    const pType = (property.property_type || '').trim().toLowerCase();
+    const isLandPlot = pType === 'land' || pType === 'plot';
 
-  if (property.price && property.price.trim() !== '') {
-    parts.push(`Price: ${property.price}`);
+    if (isLandPlot) {
+      const typeLabel = pType === 'land' ? 'Land' : 'Plot';
+      const headline = property.name.trim();
+      const location = property.location?.trim() || 'Bengaluru, Karnataka';
+      let ld = property.land_details;
+      if (!ld && typeof property.description === 'string' && property.description.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(property.description);
+          if (parsed && typeof parsed === 'object') ld = parsed;
+        } catch {}
+      }
+      if (!ld) ld = {};
+
+      const area = ld.net_buildable_area 
+        ? `${Number(ld.net_buildable_area).toLocaleString('en-IN')} ${ld.area_unit || 'Sq. Ft.'}`
+        : (property.area || 'N/A');
+      const rate = ld.rate_display_str || (ld.price_per_sqft ? `₹${Number(ld.price_per_sqft).toLocaleString('en-IN')}/Sq.Ft` : (property.price || 'Competitive Rate'));
+      const totalVal = ld.indicative_total_value || property.price || 'Contact for Price';
+      const legalStatus = Array.isArray(ld.status_badges) && ld.status_badges.length > 0
+        ? ld.status_badges.join(', ')
+        : (Array.isArray(property.amenities) && property.amenities.length > 0 ? property.amenities.join(', ') : 'Clear Title, Freehold');
+
+      return [
+        'Hello! Greetings from BLX Realty.',
+        '',
+        `*Investment Opportunity: ${headline}*`,
+        `• Property Type: ${typeLabel}`,
+        `• Location: ${location}`,
+        `• Net Buildable Area: ${area}`,
+        `• Price per Sq. Ft.: ${rate}`,
+        `• Indicative Total Value: ${totalVal}`,
+        `• Key Legal Status: ${legalStatus}`,
+        '',
+        'The comprehensive investment brochure provides site positioning, connectivity analysis, land specifications, and demographic insights.',
+        '',
+        'For further details, site inspection, or transaction advisory, please feel free to reach out to us.',
+        '',
+        'Warm regards,',
+        'Team BLX Realty'
+      ].join('\n');
+    }
+
+    const propName = property.name.trim();
+    const propLoc = property.location && typeof property.location === 'string' && property.location.trim() !== ''
+      ? property.location.trim()
+      : 'Bengaluru, Karnataka';
+
+    return [
+      'Hello! Greetings from BLX Realty.',
+      '',
+      `Please find attached the property brochure for ${propName}, located at ${propLoc}.`,
+      '',
+      'The brochure provides an overview of the property, its key features, location advantages, specifications and other relevant details.',
+      '',
+      'For further information, queries or assistance, please feel free to get in touch with us.',
+      '',
+      'Warm regards,',
+      'Team BLX Realty'
+    ].join('\n');
   }
 
-  if (property.configuration && property.configuration.trim() !== '') {
-    parts.push(`Configuration: ${property.configuration}`);
+  // Generic greeting for general pages
+  return [
+    'Hello! Greetings from BLX Realty.',
+    '',
+    'Please find our curated property brochure and portfolio overview.',
+    '',
+    'The brochure provides an overview of the property, its key features, location advantages, specifications and other relevant details.',
+    '',
+    'For further information, queries or assistance, please feel free to get in touch with us.',
+    '',
+    'Warm regards,',
+    'Team BLX Realty'
+  ].join('\n');
+}
+
+/**
+ * Constructs the official WhatsApp Click-to-Chat / Share URL.
+ * Supports desktop and mobile with correctly URL-encoded message.
+ *
+ * @param {Object} [property]
+ * @param {string} [recipientPhone] - Optional target phone number
+ * @returns {string}
+ */
+export function buildWhatsAppUrl(property, recipientPhone = '') {
+  const message = buildWhatsAppMessage(property);
+  const encodedText = encodeURIComponent(message);
+  const cleanPhone = recipientPhone ? recipientPhone.replace(/[^0-9]/g, '') : '';
+
+  if (cleanPhone) {
+    return `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodedText}`;
   }
-
-  if (property.original_url && property.original_url.trim() !== '') {
-    parts.push(`Property URL: ${property.original_url}`);
-  }
-
-  parts.push('\nI\'ve attached the property brochure for your reference.\n');
-  parts.push('Please feel free to contact us for further information.\n');
-  parts.push('Regards,\nBLX Realty');
-
-  return parts.join('\n');
+  return `https://api.whatsapp.com/send?text=${encodedText}`;
 }
 
 /**
  * Handles the complete WhatsApp Share workflow:
- * 1. Generates and downloads the branded PDF brochure for the selected property
- * 2. Opens WhatsApp with the pre-filled customer message
- * 3. Returns download info for user guidance
- * 
+ * 1. Opens WhatsApp in a separate tab/window with the dynamic pre-filled greeting message
+ * 2. Downloads the branded PDF brochure for the currently selected property
+ * 3. Keeps the inventory application open in its original tab with state preserved
+ * 4. Message appears in WhatsApp chat input for user to review and send manually
+ * 5. Does NOT automatically send the message or attach the PDF (user attaches manually)
+ *
  * @param {Object} property - Property record from database
- * @returns {Promise<{ filename: string }>}
+ * @param {string} [recipientPhone] - Optional recipient phone number
+ * @returns {Promise<{ success: boolean, url: string, message: string, filename: string }>}
  */
-export async function sharePropertyOnWhatsApp(property) {
-  if (!property) {
-    throw new Error('No property data available for sharing');
-  }
-
-  // 1. Generate & download the PDF brochure
-  const filename = await generatePropertyPdf(property);
-
-  // 2. Build the pre-filled WhatsApp message
+export async function sharePropertyOnWhatsApp(property, recipientPhone = '') {
+  const whatsappUrl = buildWhatsAppUrl(property, recipientPhone);
   const message = buildWhatsAppMessage(property);
 
-  // 3. Open WhatsApp Web or Mobile WhatsApp
-  // Using https://api.whatsapp.com/send?text=... works on both desktop browser and mobile devices
-  const encodedText = encodeURIComponent(message);
-  const whatsappUrl = `https://api.whatsapp.com/send?text=${encodedText}`;
-
-  // Small delay to allow browser download to start before tab switch
-  setTimeout(() => {
+  // 1. Open WhatsApp in a separate tab/window immediately during click handler
+  if (typeof window !== 'undefined') {
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
-  }, 400);
+  }
 
-  return { filename };
+  // 2. Download the PDF brochure for the currently selected property (keeps SPA state intact)
+  let filename = '';
+  if (property && property.name) {
+    try {
+      filename = await generatePropertyPdf(property);
+    } catch (err) {
+      console.warn('PDF brochure download encountered an issue:', err);
+    }
+  }
+
+  return { success: true, url: whatsappUrl, message, filename };
 }

@@ -156,7 +156,7 @@ export default function PropertyRow({
         <button
           type="button"
           className="btn btn-whatsapp btn-icon-only"
-          title="Share WhatsApp Brochure"
+          title="Chat with BLX Realty on WhatsApp"
           onClick={() => onShareWhatsApp && onShareWhatsApp(property)}
           disabled={isSharing}
         >

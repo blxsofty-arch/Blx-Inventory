@@ -52,14 +52,14 @@ export default function ShareToast({ toast, onDismiss }) {
           gap: '0.4rem',
           marginBottom: '0.25rem'
         }}>
-          {isError ? 'PDF Sharing Failed' : 'Brochure Downloaded & WhatsApp Ready'}
+          {toast.title || (isError ? 'Action Failed' : 'WhatsApp Ready')}
         </div>
 
         <p style={{ fontSize: '0.78rem', color: '#cbd5e1', lineHeight: 1.45 }}>
           {toast.message}
         </p>
 
-        {!isError && (
+        {!isError && toast.showAttachmentReminder && (
           <div style={{
             display: 'flex',
             alignItems: 'center',
@@ -73,7 +73,7 @@ export default function ShareToast({ toast, onDismiss }) {
             color: '#86efac'
           }}>
             <Paperclip size={13} />
-            <span>Reminder: Attach the downloaded PDF in your WhatsApp chat window.</span>
+            <span>Reminder: Attach the property brochure in your WhatsApp chat window.</span>
           </div>
         )}
       </div>

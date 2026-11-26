@@ -241,6 +241,7 @@ export default function PropertyModal({ isOpen, onClose, onSave, initialData }) 
                   <option value="Commercial">Commercial</option>
                   <option value="Penthouse">Penthouse</option>
                   <option value="Plot">Plot</option>
+                  <option value="Land">Land</option>
                 </select>
               </div>
 

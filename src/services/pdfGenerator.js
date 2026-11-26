@@ -1,5 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { BLX_LOGO_BASE64 } from '../assets/logoBase64.js';
+import { BLX_WHITE_LOGO_BASE64 } from '../assets/whiteLogoBase64.js';
+import { getPropertyGoogleMapsUrl } from './googleMaps.js';
 
 // Global cache for loaded font binary data
 let fontBinaryCache = null;
@@ -156,13 +158,17 @@ async function loadImage(url, targetW = 800, targetH = 600) {
 }
 
 /**
- * Checks whether Property Type is exactly "Plot"
- * Only Property Type === "Plot" uses the separate 3-page Plot PDF template.
+ * Checks whether Property Type is Land or Plot
+ * Property Type === "Plot" or "Land" uses the dedicated 5-page Land & Plot presentation template cloned from reference PDF.
  */
-export function isPlotProperty(property) {
+export function isLandOrPlotProperty(property) {
   if (!property) return false;
   const pType = (property.property_type || '').trim().toLowerCase();
-  return pType === 'plot';
+  return pType === 'plot' || pType === 'land';
+}
+
+export function isPlotProperty(property) {
+  return isLandOrPlotProperty(property);
 }
 
 /**
@@ -229,26 +235,12 @@ function getPlotDimensions(property) {
 }
 
 /**
- * Draws the master architectural background grid lines and off-white background
+ * Draws the master clean off-white background
  * Background: RGB(241, 241, 243)
- * Grid lines: RGB(201, 205, 211), width = 0.55 pt
  */
 function drawPageBackground(doc) {
   doc.setFillColor(241, 241, 243);
   doc.rect(0, 0, 595.28, 841.89, 'F');
-
-  doc.setDrawColor(201, 205, 211);
-  doc.setLineWidth(0.55);
-
-  const verticalLines = [26.0, 328.0, 421.0, 570.0];
-  verticalLines.forEach((x) => {
-    doc.line(x, 0, x, 841.89);
-  });
-
-  const horizontalLines = [46.89, 111.89, 621.89, 721.89, 771.89];
-  horizontalLines.forEach((y) => {
-    doc.line(0, y, 595.28, y);
-  });
 }
 
 /**
@@ -257,10 +249,11 @@ function drawPageBackground(doc) {
 function drawPageHeader(doc, logoImg, fontFam) {
   // Directly embed authentic BLX Realty transparent logo into PDF content
   try {
-    doc.addImage(BLX_LOGO_BASE64, 'PNG', 52.0, 4.0, 78.0, 53.0, 'BLX_LOGO', 'FAST');
+    // Logo source: 1024×784px → width=78pt → height=78×(784/1024)=59.7pt (correct aspect ratio)
+    doc.addImage(BLX_LOGO_BASE64, 'PNG', 52.0, 2.0, 78.0, 59.7, 'BLX_LOGO', 'FAST');
   } catch (err) {
     if (logoImg?.dataUrl) {
-      doc.addImage(logoImg.dataUrl, 'PNG', 52.0, 4.0, 78.0, 53.0, 'BLX_LOGO', 'FAST');
+      doc.addImage(logoImg.dataUrl, 'PNG', 52.0, 2.0, 78.0, 59.7, 'BLX_LOGO', 'FAST');
     } else {
       doc.setFont(fontFam, 'bold');
       doc.setFontSize(18);
@@ -281,7 +274,7 @@ function drawPageHeader(doc, logoImg, fontFam) {
 
   doc.setDrawColor(183, 146, 67);
   doc.setLineWidth(2.2);
-  doc.line(421.0, 63.89, 574.0, 63.89);
+  doc.line(421.0, 50.0, 574.0, 50.0);
 }
 
 /**
@@ -356,6 +349,7 @@ function renderResidentialBrochure(doc, property, images, logoImg, fontFam) {
   const developer = (property.developer || 'BLX Curated Partner').toUpperCase();
   const corridor = extractCorridor(property.location);
   const cleanPrice = extractCleanPrice(property.price);
+  const propertyGoogleMapsUrl = getPropertyGoogleMapsUrl(property);
 
   // ===========================================================================
   // PAGE 1: COVER & PRIMARY HERO PRESENTATION
@@ -442,8 +436,12 @@ function renderResidentialBrochure(doc, property, images, logoImg, fontFam) {
   const textX = panelX + padX;
   const maxTextW = panelW - (padX * 2);
 
+  // Translucent white box (~15% transparency) so the underlying image shows through subtly.
+  // Text and border remain fully opaque.
   doc.setFillColor(255, 255, 255);
+  doc.setGState(new doc.GState({ opacity: 0.85 }));
   doc.rect(panelX, panelY, panelW, panelH, 'F');
+  doc.setGState(new doc.GState({ opacity: 1.0 }));
   doc.setDrawColor(201, 205, 211);
   doc.setLineWidth(0.55);
   doc.rect(panelX, panelY, panelW, panelH, 'D');
@@ -564,13 +562,37 @@ function renderResidentialBrochure(doc, property, images, logoImg, fontFam) {
   doc.setFontSize(8.0);
   doc.text('LOCATION', 52.0, 585.5);
   doc.setFont(fontFam, 'normal');
-  doc.setFontSize(9.5);
   doc.setTextColor(23, 36, 58);
-  const locSplit = (property.location || 'Bengaluru, Karnataka').split(',');
-  const locLine1 = locSplit.slice(0, 2).join(',').trim();
-  const locLine2 = locSplit.slice(2).join(',').trim() || 'Bengaluru, Karnataka';
-  doc.text(locLine1, 52.0, 604.2);
-  doc.text(locLine2, 52.0, 621.6);
+  const p2LocFull = property.location || 'Bengaluru, Karnataka';
+  let p2LocFontSize = 9.5;
+  doc.setFontSize(p2LocFontSize);
+  let p2LocLines = doc.splitTextToSize(p2LocFull, 245.0);
+  if (p2LocLines.length > 3) {
+    p2LocFontSize = 8.5;
+    doc.setFontSize(p2LocFontSize);
+    p2LocLines = doc.splitTextToSize(p2LocFull, 245.0);
+  }
+  const p2LocDisplayed = p2LocLines.slice(0, 3);
+  const p2LocLineHeight = p2LocFontSize * 1.35;
+  doc.text(p2LocDisplayed, 52.0, 604.0, { lineHeightFactor: 1.35 });
+
+  // Google Maps hyperlink — clickable in downloaded PDFs
+  // PLACEHOLDER PLACEMENT: Exact coordinates to be aligned with the red-marked
+  // reference area once the reference image is provided. Currently rendered just
+  // below the PROJECT LOCATION text on Page 2.
+  if (propertyGoogleMapsUrl) {
+    const linkText = 'View Location on Google Maps';
+    doc.setFont(fontFam, 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(23, 36, 58);
+    const linkTextWidth = doc.getTextWidth(linkText);
+    const linkX = 52.0;
+    const linkY = 604.0 + p2LocDisplayed.length * p2LocLineHeight + 14.0;
+    doc.text(linkText, linkX, linkY);
+    doc.link(linkX, linkY - 6.0, linkTextWidth + 4.0, p2LocLineHeight + 4.0, {
+      url: propertyGoogleMapsUrl,
+    });
+  }
 
   // Right Side - Large Showcase Photo [328.0, 131.89, 570.0, 621.89] (w: 242, h: 490)
   if (livingImg?.dataUrl) {
@@ -768,19 +790,30 @@ function renderResidentialBrochure(doc, property, images, logoImg, fontFam) {
     });
   }
 
-  // Middle-Left: PROJECT LOCATION
+  // Middle-Left: PROJECT LOCATION (dynamic wrapping within container to prevent overlap)
+  const maxLocWidth = 245.0;
   doc.setFont(fontFam, 'bold');
   doc.setFontSize(8.0);
   doc.setTextColor(23, 36, 58);
   doc.text('PROJECT LOCATION', 52.0, 445.4);
 
   doc.setFont(fontFam, 'normal');
-  doc.setFontSize(10.0);
   doc.setTextColor(23, 36, 58);
-  doc.text(locLine1, 52.0, 465.8);
-  doc.text(locLine2, 52.0, 483.8);
+  const p4LocFull = property.location || 'Bengaluru, Karnataka';
+  let p4LocFontSize = 9.5;
+  doc.setFontSize(p4LocFontSize);
+  let p4LocLines = doc.splitTextToSize(p4LocFull, maxLocWidth);
+  if (p4LocLines.length > 4) {
+    p4LocFontSize = 8.5;
+    doc.setFontSize(p4LocFontSize);
+    p4LocLines = doc.splitTextToSize(p4LocFull, maxLocWidth);
+  }
+  const p4LocDisplayed = p4LocLines.slice(0, 5);
+  const p4LocLineHeight = p4LocFontSize * 1.35;
+  doc.text(p4LocDisplayed, 52.0, 464.0, { lineHeightFactor: 1.35 });
 
-  // Middle-Right: KEY HIGHLIGHTS
+  // Middle-Right: KEY HIGHLIGHTS (contained within column [328.0, 565.0])
+  const maxHighlightWidth = 235.0;
   doc.setFont(fontFam, 'bold');
   doc.setFontSize(8.0);
   doc.setTextColor(23, 36, 58);
@@ -788,9 +821,18 @@ function renderResidentialBrochure(doc, property, images, logoImg, fontFam) {
 
   doc.setFont(fontFam, 'normal');
   doc.setFontSize(9.0);
-  doc.text('• Efficient space utilization', 328.0, 466.6);
-  doc.text('• Superior natural ventilation', 328.0, 488.6);
-  doc.text(`• Immediate ${corridor} corridor connectivity`, 328.0, 510.6);
+  doc.setTextColor(23, 36, 58);
+  const highlights = [
+    '• Efficient space utilization',
+    '• Superior natural ventilation',
+    `• Immediate ${corridor} corridor connectivity`
+  ];
+  let highlightY = 464.0;
+  highlights.forEach((hl) => {
+    const wrappedHl = doc.splitTextToSize(hl, maxHighlightWidth);
+    doc.text(wrappedHl, 328.0, highlightY, { lineHeightFactor: 1.3 });
+    highlightY += (wrappedHl.length * 11.0) + 9.0;
+  });
 
   // Bottom BLX Office & Inquiry Card [26.0, 610.0, 570.0, 745.0]
   doc.setFillColor(255, 255, 255);
@@ -856,478 +898,616 @@ function renderResidentialBrochure(doc, property, images, logoImg, fontFam) {
  * - Retains the identical BLX design system (background grid, typography, colors, branding).
  * -----------------------------------------------------------------------------
  */
-function renderPlotBrochure(doc, property, userPlotImg, logoImg, fontFam) {
-  const developer = (property.developer || 'BLX Curated Land Partner').toUpperCase();
-  const corridor = extractCorridor(property.location);
-  const cleanPrice = extractCleanPrice(property.price);
-  const pricePerSqFt = formatPricePerSqFt(property);
-  const plotDimensions = getPlotDimensions(property);
 
-  // ===========================================================================
-  // PAGE 1: PLOT OVERVIEW, COMMERCIALS & ABOUT THE PROPERTY
-  // ===========================================================================
-  drawPageBackground(doc);
-  drawPageHeader(doc, logoImg, fontFam);
-
-  // Category / Location Breadcrumb
+/**
+ * Draws official Land & Plot header for Pages 2, 3, 4, 5
+ */
+function drawLandPlotHeader(doc, breadcrumbText, headlineText, logoImg, fontFam) {
+  // Breadcrumb
   doc.setFont(fontFam, 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(23, 36, 58);
-  doc.text(`${developer} / ${corridor} · PLOT`, 52.0, 93.0);
+  doc.setFontSize(7.6);
+  doc.setTextColor(181, 151, 91);
+  doc.text(breadcrumbText, 45.2, 30.0);
 
-  // Plot Property Name - auto-size font so long titles remain on a single line without colliding with the right column
-  doc.setFont(fontFam, 'bold');
-  const availablePlotTitleWidth = 345.0;
-  let plotTitleFontSize = 24.0;
-  doc.setFontSize(plotTitleFontSize);
-  let plotTitleWidth = doc.getTextWidth(property.name);
+  // Main Headline
+  doc.setFont('times', 'bold');
+  doc.setFontSize(17.5);
+  doc.setTextColor(13, 35, 72);
+  doc.text(headlineText, 45.2, 54.0);
 
-  while (plotTitleWidth > availablePlotTitleWidth && plotTitleFontSize > 18.0) {
-    plotTitleFontSize -= 0.5;
-    doc.setFontSize(plotTitleFontSize);
-    plotTitleWidth = doc.getTextWidth(property.name);
+  // Logo top-right
+  try {
+    doc.addImage(BLX_LOGO_BASE64, 'PNG', 495.0, 16.0, 56.0, 43.0, 'BLX_LOGO', 'FAST');
+  } catch {
+    if (logoImg?.dataUrl) {
+      doc.addImage(logoImg.dataUrl, 'PNG', 495.0, 16.0, 56.0, 43.0, 'BLX_LOGO', 'FAST');
+    }
   }
 
-  if (plotTitleWidth <= availablePlotTitleWidth) {
-    doc.setFontSize(plotTitleFontSize);
-    doc.text(property.name, 52.0, 121.8);
-  } else {
-    doc.setFontSize(18.0);
-    const plotTitleLines = doc.splitTextToSize(property.name, availablePlotTitleWidth);
-    doc.text(plotTitleLines.slice(0, 2), 52.0, 116.0, { lineHeightFactor: 1.15 });
-  }
-
-  // Location
-  doc.setFont(fontFam, 'normal');
-  doc.setFontSize(10.0);
-  doc.setTextColor(98, 109, 127);
-  const locLines = doc.splitTextToSize(property.location || 'Bengaluru, Karnataka', 320);
-  doc.text(locLines.slice(0, 2), 52.0, 151.8);
-
-  // Plot Sub-intro
-  doc.setFont(fontFam, 'normal');
-  doc.setFontSize(10.5);
-  doc.setTextColor(23, 36, 58);
-  const plotIntro = `Approved residential villa plots crafted by ${property.developer || 'BLX Curated Land Partner'} with clear marketable titles in ${corridor}.`;
-  const introLines = doc.splitTextToSize(plotIntro, 320);
-  doc.text(introLines.slice(0, 3), 52.0, 208.4, { lineHeightFactor: 1.4 });
-
-  // Right Side - PRICE Block (neatly aligned in right column)
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(8.0);
-  doc.setTextColor(23, 36, 58);
-  doc.text('PRICE', 430.0, 125.5);
-
-  doc.setFontSize(15.0);
-  doc.text('STARTING FROM', 430.0, 139.8);
-
-  doc.setFontSize(20.0);
-  doc.text(cleanPrice, 568.0, 160.8, { align: 'right' });
-  drawGoldBar(doc, 574.0, 143.89, 181.89, 2.5);
-
-  // Right Side - PLOT CONFIGURATION Block
-  doc.setFontSize(8.0);
-  doc.text('PLOT CONFIGURATION', 430.0, 225.4);
-
-  doc.setFontSize(14.0);
-  doc.text(property.configuration || property.area || 'Villa Plots', 568.0, 242.6, { align: 'right' });
-  drawGoldBar(doc, 574.0, 228.89, 266.89, 2.5);
-
-  // PAGE 1 MAIN BODY:
-  // If an image was explicitly uploaded by the user, render it;
-  // Otherwise: NO IMAGE AT ALL (Zero placeholders, zero fallback).
-  if (userPlotImg?.dataUrl) {
-    doc.addImage(userPlotImg.dataUrl, 'JPEG', 25.0, 266.89, 545.0, 230.0, undefined, 'FAST');
-
-    // ABOUT THE PROPERTY Section below image
-    drawGoldBar(doc, 42.0, 516.0, 540.0, 2.5);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(14.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text('ABOUT THE PROPERTY', 52.0, 528.0);
-
-    doc.setFont(fontFam, 'normal');
-    doc.setFontSize(9.0);
-    doc.setTextColor(98, 109, 127);
-    const descText = property.description ||
-      `Premium residential villa plots crafted by ${property.developer || 'BLX Curated Land Partner'} in ${property.location || 'Bengaluru'}. Master-planned gated community featuring wide asphalted roads, underground utility conduits, continuous water connections, and landscaped parks.`;
-    const descLines = doc.splitTextToSize(descText, 518);
-    doc.text(descLines.slice(0, 5), 52.0, 552.0, { lineHeightFactor: 1.4 });
-
-    // Summary specifications pill bar
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(26.0, 645.0, 544.0, 100.0, 4, 4, 'F');
-    doc.setDrawColor(201, 205, 211);
-    doc.setLineWidth(0.55);
-    doc.roundedRect(26.0, 645.0, 544.0, 100.0, 4, 4, 'D');
-
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('PROPERTY TYPE', 52.0, 672.0);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(11.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text('Plot', 52.0, 688.0);
-
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('PLOT SIZES / AREA', 180.0, 672.0);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(11.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text(property.area || '1,200 - 2,400 sq.ft', 180.0, 688.0);
-
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('RATE / SQ.FT', 340.0, 672.0);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(11.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text(pricePerSqFt, 340.0, 688.0);
-
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('CURRENT STATUS', 460.0, 672.0);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(11.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text(property.status || 'Available', 460.0, 688.0);
-
-    doc.setFont(fontFam, 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(98, 109, 127);
-    doc.text(`Development Corridor: ${corridor} · Clear Marketable Freehold Title Assured`, 52.0, 725.0);
-  } else {
-    // Zero image uploaded: Spread plot information cleanly without any image area
-    // ABOUT THE PROPERTY Section
-    drawGoldBar(doc, 42.0, 276.0, 300.0, 2.5);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(15.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text('ABOUT THE PROPERTY', 52.0, 290.0);
-
-    doc.setFont(fontFam, 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(98, 109, 127);
-    const plotNarrative = property.description ||
-      `Approved residential villa plots crafted by ${property.developer || 'BLX Curated Land Partner'} in ${property.location || 'Bengaluru'}. Master-planned gated layout designed for bespoke private residences, featuring wide asphalted internal avenues, dedicated underground utility lines, treated water supply, and landscaped park areas.`;
-    const narrativeLines = doc.splitTextToSize(plotNarrative, 518);
-    doc.text(narrativeLines.slice(0, 6), 52.0, 318.0, { lineHeightFactor: 1.48 });
-
-    // PLOT SPECIFICATIONS & COMMERCIAL DETAILS CARD
-    doc.setFillColor(255, 255, 255);
-    doc.roundedRect(26.0, 440.0, 544.0, 300.0, 4, 4, 'F');
-    doc.setDrawColor(201, 205, 211);
-    doc.setLineWidth(0.55);
-    doc.roundedRect(26.0, 440.0, 544.0, 300.0, 4, 4, 'D');
-
-    drawGoldBar(doc, 42.0, 458.0, 478.0, 2.5);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(12.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text('PLOT SPECIFICATIONS & DETAILS', 52.0, 472.0);
-
-    // Column 1
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('PROPERTY TYPE', 52.0, 508.0);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(12.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text('Plot', 52.0, 524.0);
-
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('PLOT SIZES / EXTENT', 52.0, 558.0);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(12.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text(property.area || '1,200 - 2,400 sq.ft', 52.0, 574.0);
-
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('CONFIGURATION', 52.0, 608.0);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(11.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text(property.configuration || 'Residential Villa Plots', 52.0, 624.0);
-
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('DEVELOPER / PROMOTER', 52.0, 658.0);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(11.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text(property.developer || 'BLX Curated Land Partner', 52.0, 674.0);
-
-    // Column 2
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('INDICATIVE PRICE', 328.0, 508.0);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(12.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text(cleanPrice, 328.0, 524.0);
-
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('RATE / SQ.FT', 328.0, 558.0);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(12.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text(pricePerSqFt, 328.0, 574.0);
-
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('CURRENT AVAILABILITY', 328.0, 608.0);
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(11.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text(property.status || 'Available', 328.0, 624.0);
-
-    doc.setFont(fontFam, 'bold');
-    doc.setFontSize(8.0);
-    doc.setTextColor(98, 109, 127);
-    doc.text('LOCATION / CORRIDOR', 328.0, 658.0);
-    doc.setFont(fontFam, 'normal');
-    doc.setFontSize(10.0);
-    doc.setTextColor(23, 36, 58);
-    doc.text(`${corridor} Growth Corridor`, 328.0, 674.0);
-
-    doc.setFont(fontFam, 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(98, 109, 127);
-    doc.text('Clear marketable freehold title with statutory planning approvals.', 52.0, 715.0);
-  }
-
-  // Footer Contact & Number
-  doc.setFont(fontFam, 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(98, 109, 127);
-  doc.text('discoverblr@theblxrealty.com · +91 8197773166', 52.0, 783.9);
-
-  drawPageFooter(doc, 1, fontFam);
-
-  // ===========================================================================
-  // PAGE 2: CONFIGURATION, FIGURES, DIMENSIONS, LOCATION & CONNECTIVITY
-  // ===========================================================================
-  doc.addPage();
-  drawPageBackground(doc);
-  drawPageHeader(doc, logoImg, fontFam);
-
-  // Left Headline with Vertical Gold Bar
-  drawGoldBar(doc, 28.0, 156.89, 196.89, 3.0);
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(25.0);
-  doc.setTextColor(23, 36, 58);
-  doc.text('PLANNED FOR', 52.0, 111.8);
-  doc.text('EXTRAORDINARY', 52.0, 141.8);
-  doc.text('LIVING:', 52.0, 171.8);
-  doc.setFontSize(21.0);
-  doc.text('VILLA PLOTS', 52.0, 203.0);
-
-  // Subhead
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(11.0);
-  doc.setTextColor(23, 36, 58);
-  doc.text('Plot Dimensions, Infrastructure & Strategic Connectivity', 52.0, 268.0);
-
-  // DIMENSIONS & MEASUREMENTS Section
-  drawGoldBar(doc, 42.0, 286.89, 310.89, 2.5);
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(14.0);
-  doc.setTextColor(23, 36, 58);
-  doc.text('DIMENSIONS & MEASUREMENTS', 52.0, 294.8);
-
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(8.0);
-  doc.setTextColor(98, 109, 127);
-  doc.text('TYPICAL PLOT DIMENSIONS', 52.0, 324.0);
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(15.0);
-  doc.setTextColor(23, 36, 58);
-  doc.text(plotDimensions, 52.0, 342.0);
-
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(8.0);
-  doc.setTextColor(98, 109, 127);
-  doc.text('TOTAL PLOT AREA RANGE', 52.0, 372.0);
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(14.0);
-  doc.setTextColor(23, 36, 58);
-  doc.text(property.area || property.configuration || '1,200 - 2,400 sq.ft', 52.0, 390.0);
-
-  // LOCATION & TRANSIT Section
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(8.0);
-  doc.setTextColor(98, 109, 127);
-  doc.text('PROJECT LOCATION', 52.0, 428.0);
-  doc.setFont(fontFam, 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(23, 36, 58);
-  const plotLocSplit = (property.location || 'Bengaluru, Karnataka').split(',');
-  const plotLoc1 = plotLocSplit.slice(0, 2).join(',').trim();
-  const plotLoc2 = plotLocSplit.slice(2).join(',').trim() || 'Bengaluru, Karnataka';
-  doc.text(plotLoc1, 52.0, 444.0);
-  doc.text(plotLoc2, 52.0, 459.0);
-
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(8.0);
-  doc.setTextColor(98, 109, 127);
-  doc.text('STRATEGIC TRANSIT ACCESS', 52.0, 492.0);
-  doc.setFont(fontFam, 'normal');
-  doc.setFontSize(8.8);
-  doc.setTextColor(23, 36, 58);
-  doc.text(`• Direct arterial highway connectivity in ${corridor}`, 52.0, 508.0);
-  doc.text('• Rapid transit access to Kempegowda International Airport (KIA)', 52.0, 524.0);
-  doc.text('• Proximity to leading Tech Parks, Aerospace Park & SEZs', 52.0, 540.0);
-  doc.text('• Established schools, healthcare facilities & retail within 15-20 mins', 52.0, 556.0);
-  doc.text('• High-growth investment corridor with strong capital appreciation', 52.0, 572.0);
-
-  // Right Side Panel 1: COMMUNITY & LAYOUT AMENITIES
-  doc.setFillColor(255, 255, 255);
-  doc.roundedRect(328.0, 110.0, 242.0, 260.0, 4, 4, 'F');
-  doc.setDrawColor(201, 205, 211);
-  doc.setLineWidth(0.55);
-  doc.roundedRect(328.0, 110.0, 242.0, 260.0, 4, 4, 'D');
-
-  drawGoldBar(doc, 342.0, 124.0, 144.0, 2.5);
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(11.0);
-  doc.setTextColor(23, 36, 58);
-  doc.text('COMMUNITY AMENITIES', 352.0, 137.0);
-
-  const plotAmenities = Array.isArray(property.amenities) && property.amenities.length > 0
-    ? property.amenities
-    : [
-        'Landscaped Gardens & Parks',
-        'Children Play Arena',
-        'Tree-Lined Avenues & Footpaths',
-        'Jogging & Cycling Track',
-        'Multi-Purpose Sports Court',
-        '24/7 Gated Security & CCTV',
-        'Sewage Treatment Plant (STP)',
-        'Rainwater Harvesting System'
-      ];
-
-  doc.setFont(fontFam, 'normal');
-  doc.setFontSize(8.8);
-  doc.setTextColor(98, 109, 127);
-  plotAmenities.slice(0, 7).forEach((item, idx) => {
-    doc.text(`• ${item}`, 348.0, 166.0 + idx * 26.0);
-  });
-
-  // Right Side Panel 2: STATUTORY APPROVALS & CIVIC STANDARDS
-  doc.setFillColor(255, 255, 255);
-  doc.roundedRect(328.0, 385.0, 242.0, 215.0, 4, 4, 'F');
-  doc.setDrawColor(201, 205, 211);
-  doc.setLineWidth(0.55);
-  doc.roundedRect(328.0, 385.0, 242.0, 215.0, 4, 4, 'D');
-
-  drawGoldBar(doc, 342.0, 399.0, 419.0, 2.5);
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(11.0);
-  doc.setTextColor(23, 36, 58);
-  doc.text('STATUTORY APPROVALS', 352.0, 412.0);
-
-  doc.setFont(fontFam, 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(98, 109, 127);
-  const plotApprovals = [
-    '• BDA / BIAAPA / DTCP Sanctioned Layout',
-    '• RERA Approved & Registered Project',
-    '• 100% Clear Marketable Freehold Title',
-    '• DC Converted for Residential Use',
-    '• Individual E-Khata / A-Khata Ready',
-    '• 30 & 40 ft Asphalted Internal Roads',
-    '• Underground Power Cabling & Drainage'
-  ];
-  plotApprovals.forEach((item, idx) => {
-    doc.text(item, 348.0, 438.0 + idx * 22.0);
-  });
-
-  // Bottom Consultation Card
-  doc.setFillColor(255, 255, 255);
-  doc.roundedRect(26.0, 625.0, 544.0, 130.0, 4, 4, 'F');
-  doc.setDrawColor(201, 205, 211);
-  doc.setLineWidth(0.55);
-  doc.roundedRect(26.0, 625.0, 544.0, 130.0, 4, 4, 'D');
-
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(12.0);
-  doc.setTextColor(23, 36, 58);
-  doc.text(`Interested in ${property.name}?`, 52.0, 654.0);
-  doc.text('+91 8197773166', 545.0, 654.0, { align: 'right' });
-
-  doc.setFont(fontFam, 'normal');
-  doc.setFontSize(8.8);
-  doc.setTextColor(98, 109, 127);
-  doc.text('Contact BLX Realty for site visits, boundary surveys, pricing, and personal consultation.', 52.0, 676.0);
-
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(10.0);
-  doc.setTextColor(6, 28, 67);
-  doc.text('THE BLX REALTY', 52.0, 700.0);
-
-  doc.setFont(fontFam, 'normal');
-  doc.setFontSize(8.2);
-  doc.setTextColor(98, 109, 127);
-  doc.text('#0301D, 3rd Floor, Brigade Twin Towers, Ward No. 38, Pipeline Road HMT, Yeshwanthpur, Bengaluru 560022', 52.0, 715.0);
-  doc.text('discoverblr@theblxrealty.com', 52.0, 735.0);
-  doc.text('www.theblxrealty.com', 545.0, 735.0, { align: 'right' });
-
-  drawPageFooter(doc, 2, fontFam);
-
-  // ===========================================================================
-  // PAGE 3: OFFICIAL BLX LEGAL DISCLAIMER
-  // ===========================================================================
-  doc.addPage();
-  drawPageBackground(doc);
-  drawPageHeader(doc, logoImg, fontFam);
-
-  // Top Heading with Vertical Gold Bar
-  drawGoldBar(doc, 28.0, 120.0, 168.0, 3.0);
-  doc.setFont(fontFam, 'bold');
-  doc.setFontSize(28.0);
-  doc.setTextColor(23, 36, 58);
-  doc.text('DISCLAIMER', 52.0, 134.3);
-
-  doc.setFont(fontFam, 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(98, 109, 127);
-  doc.text('Important information regarding the use of this property presentation.', 52.0, 164.2);
-
-  // Standard Legal Disclaimer Card [42.0, 205.0, 553.0, 690.0] (w: 511, h: 485)
-  // EXACTLY matching the existing 5-page PDF disclaimer treatment
-  drawDisclaimerSection(doc, 42.0, 205.0, 511.0, 485.0, fontFam, true);
-
-  drawPageFooter(doc, 3, fontFam);
+  // Thin navy divider line
+  doc.setDrawColor(13, 35, 72);
+  doc.setLineWidth(0.75);
+  doc.line(44.5, 73.5, 551.0, 73.5);
 }
 
 /**
- * Generates the official BLX Realty Property Presentation PDF
- * 
- * CONDITIONAL LOGIC:
- * IF Property Type === "Plot"
- *     -> Use the dedicated 3-page Plot PDF template (zero automatic images, rich plot info, disclaimer on page 3)
- * ELSE
- *     -> Use the existing 5-page PDF template EXACTLY as it currently exists (100% UNCHANGED)
- *
- * @param {Object} property - Property database record
- * @param {Object} options - Generation options (returnDoc, save)
- * @returns {Promise<string|{filename: string, doc: jsPDF, isPlot: boolean, pageCount: number}>}
+ * Draws official Land & Plot footer for Pages 2, 3, 4, 5
  */
+function drawLandPlotFooter(doc, pageNum, propertyLocation, fontFam) {
+  // Divider
+  doc.setDrawColor(215, 219, 225);
+  doc.setLineWidth(0.75);
+  doc.line(44.5, 792.0, 551.0, 792.0);
+
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(6.6);
+  doc.setTextColor(105, 110, 118);
+  const locTitle = propertyLocation ? ` — ${propertyLocation}` : '';
+  doc.text(`Private & Confidential — BLX Realty${locTitle} Investment Opportunity`, 297.6, 804.0, { align: 'center' });
+
+  doc.setFontSize(5.8);
+  doc.text('www.theblxrealty.com   ·   Discoverblr@theblxrealty.com   ·   +91 819777 3166', 297.6, 814.0, { align: 'center' });
+
+  // Page number
+  doc.setFont(fontFam, 'bold');
+  doc.setFontSize(8.0);
+  doc.setTextColor(13, 35, 72);
+  const pageStr = String(pageNum).padStart(2, '0');
+  doc.text(pageStr, 551.0, 808.0, { align: 'right' });
+}
+
+/**
+ * -----------------------------------------------------------------------------
+ * DEDICATED 5-PAGE LAND & PLOT PRESENTATION TEMPLATE
+ * Cloned from reference PDF (media_1795426095051_412a1243.pdf)
+ * -----------------------------------------------------------------------------
+ */
+function renderLandPlotBrochure(doc, property, userPlotImg, logoImg, fontFam) {
+  const pType = (property.property_type || '').trim().toLowerCase();
+  const isLand = pType === 'land';
+  const term = isLand ? 'Land' : 'Plot';
+
+  let ld = property.land_details;
+  if (!ld && typeof property.description === 'string' && property.description.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(property.description);
+      if (parsed && typeof parsed === 'object') {
+        ld = parsed;
+      }
+    } catch {}
+  }
+  if (!ld) ld = {};
+
+  // Formatted data fields
+  const heroHeadline = ld.hero_headline || property.name || `${term} Parcel Opportunity`;
+  const primaryLocation = ld.primary_location || property.location || 'Bengaluru, Karnataka';
+  const executivePitch = ld.executive_pitch || '';
+  const statusBadges = Array.isArray(ld.status_badges) && ld.status_badges.length > 0
+    ? ld.status_badges
+    : (Array.isArray(property.amenities) && property.amenities.length > 0 ? property.amenities : ['A-KHATA', 'EAST FACING', 'CLEAR TITLE']);
+  const preparedFor = Array.isArray(ld.prepared_for) && ld.prepared_for.length > 0
+    ? ld.prepared_for.join(', ')
+    : 'HNI Investors, Institutional Investors & Fund Managers';
+  const presentedBy = 'BLX Realty — Ultra Luxury Property Management & Advisory';
+  const dateStr = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  const propertyGoogleMapsUrl = getPropertyGoogleMapsUrl(property);
+
+  // Page 2 data
+  const investOverview = ld.investment_overview || 
+    (heroHeadline && primaryLocation 
+      ? `This ${term.toLowerCase()} parcel, located at ${primaryLocation}, represents an outright sale opportunity positioned for high-yield development and strategic institutional ownership.` 
+      : `An exceptional outright ${term.toLowerCase()} sale opportunity positioned for institutional-grade, ROI-driven development.`);
+  const areaNumberStr = ld.net_buildable_area 
+    ? Number(ld.net_buildable_area).toLocaleString('en-IN') 
+    : (property.area_numeric ? Number(property.area_numeric).toLocaleString('en-IN') : (property.area ? String(property.area).replace(/[^0-9,]/g, '') : '—'));
+  const areaUnitStr = ld.area_unit || 'Sq. Ft.';
+  const rawPriceStr = ld.rate_display_str || (ld.price_per_sqft ? `₹${Number(ld.price_per_sqft).toLocaleString('en-IN')}` : (property.price ? (String(property.price).startsWith('₹') ? property.price : `₹${property.price}`) : ''));
+  const rateStr = rawPriceStr ? (rawPriceStr.startsWith('₹') ? rawPriceStr : `₹${rawPriceStr}`) : 'Price on Request';
+  const totalValStr = ld.indicative_total_value || property.price || 'Price on Request';
+
+  const rawHighlights = [
+    { title: 'Outright Freehold Sale —', desc: ld.highlight_tenure },
+    { title: 'Title & Registration —', desc: ld.highlight_khata },
+    { title: 'Road Frontage & Access —', desc: ld.highlight_frontage },
+    { title: 'Feasibility & Growth —', desc: ld.highlight_roi },
+    { title: 'Suited Asset Classes —', desc: ld.highlight_classes },
+  ];
+  let highlights = rawHighlights.filter(h => h.desc && h.desc.trim().length > 0);
+  if (highlights.length === 0) {
+    highlights = [
+      { title: 'Outright Sale —', desc: `Freehold ${term.toLowerCase()} parcel available for outright acquisition.` },
+      { title: 'Title Status —', desc: statusBadges.join(' · ') },
+      { title: 'Zoning & Flexibility —', desc: `Suited for multi-use development opportunities.` }
+    ];
+  }
+
+  const thesisTextP2 = ld.investment_thesis || '';
+
+  // Page 3 data
+  const locHeadline = ld.location_headline || (primaryLocation ? `Why ${primaryLocation.split(',')[0].trim()}` : 'Location Overview');
+  const corridorOverview = ld.corridor_overview || 
+    (primaryLocation ? `${primaryLocation} functions as a key transit and commercial corridor, supporting prime infrastructure and expanding demand.` : 'Strategic corridor positioning with strong transit linkages and connectivity.');
+
+  const rawDemo = [
+    { title: 'Resident & Catchment Profile —', text: ld.demo_resident_profile },
+    { title: 'Growth & Infrastructure Catalysts —', text: ld.demo_growth_trigger },
+    { title: 'Transit Linkage & Commuter Footfall —', text: ld.demo_footfall_driver }
+  ];
+  let demoItems = rawDemo.filter(d => d.text && d.text.trim().length > 0);
+
+  const rawSite = [
+    { title: 'Address / Survey Details —', text: ld.site_full_address || primaryLocation },
+    { title: 'Landmarks & Frontage —', text: ld.site_landmarks }
+  ];
+  let siteItems = rawSite.filter(s => s.text && s.text.trim().length > 0);
+
+  const thesisTextP3 = ld.location_thesis || '';
+
+  // Page 4 data
+  const facingVal = ld.facing || 'East';
+  const secondaryArea = ld.net_plot_area_secondary ? ` (${ld.net_plot_area_secondary})` : '';
+  const netAreaFull = areaNumberStr !== '—' ? `${areaNumberStr} ${areaUnitStr}${secondaryArea}` : (property.area || 'As per survey');
+  const dimensionsStr = ld.depth_sides 
+    ? `${ld.frontage ? ld.frontage + ' × ' : ''}${ld.depth_sides}` 
+    : (ld.frontage ? `${ld.frontage} frontage` : 'Refer to survey sketch');
+  const bufferStr = ld.buffer_size 
+    ? `${ld.buffer_size}${ld.buffer_type ? ' — ' + ld.buffer_type : ''}` 
+    : 'None demarcated';
+  const khataStr = ld.khata_status || (statusBadges.includes('A-Khata') ? 'A-Khata, registered on E-Aasthi' : 'Clear Title');
+  const totalValCrore = totalValStr.includes('Cr') ? totalValStr.replace('Cr', 'Crore') : totalValStr;
+  const formulaStr = ld.formula_display || (totalValStr && areaNumberStr !== '—' && rateStr !== 'Price on Request' ? `${totalValCrore} (${areaNumberStr} sq. ft. × ${rateStr})` : totalValCrore);
+
+  // ===========================================================================
+  // PAGE 1: COVER PAGE
+  // ===========================================================================
+  doc.setFillColor(13, 35, 72);
+  doc.rect(0, 0, 595.28, 841.89, 'F');
+
+  // White BLX Logo (Tightly cropped, authentic high-res white logo)
+  try {
+    doc.addImage(BLX_WHITE_LOGO_BASE64, 'PNG', 48.0, 50.0, 64.0, 43.6, 'BLX_WHITE_LOGO', 'FAST');
+  } catch (err) {
+    doc.setFont(fontFam, 'bold');
+    doc.setFontSize(22);
+    doc.setTextColor(255, 255, 255);
+    doc.text('blx REALTY', 48.0, 72.0);
+  }
+
+  // Super Header
+  doc.setFont(fontFam, 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(181, 151, 91);
+  const superHeader = isLand 
+    ? 'O U T R I G H T  L A N D  S A L E  —  I N V E S T M E N T  O P P O R T U N I T Y'
+    : 'O U T R I G H T  P L O T  S A L E  —  I N V E S T M E N T  O P P O R T U N I T Y';
+  doc.text(superHeader, 48.0, 150.0);
+
+  // Hero Headline & Location
+  doc.setFont('times', 'bold');
+  doc.setFontSize(22.0);
+  doc.setTextColor(255, 255, 255);
+  const titleCombined = primaryLocation ? `${heroHeadline} —\n${primaryLocation}` : heroHeadline;
+  const titleLines = doc.splitTextToSize(titleCombined, 480.0);
+  doc.text(titleLines.slice(0, 4), 48.0, 176.0, { lineHeightFactor: 1.25 });
+
+  const titleBottomY = 176.0 + (titleLines.slice(0, 4).length * 27.5);
+
+  let currentCoverY = titleBottomY;
+
+  // Executive Elevator Pitch (rendered if provided)
+  if (executivePitch && executivePitch.trim()) {
+    doc.setFont('times', 'italic');
+    doc.setFontSize(9.4);
+    doc.setTextColor(225, 230, 240);
+    const pitchLines = doc.splitTextToSize(executivePitch, 470.0);
+    doc.text(pitchLines.slice(0, 3), 48.0, currentCoverY + 16.0, { lineHeightFactor: 1.35 });
+    currentCoverY += 16.0 + (pitchLines.slice(0, 3).length * 13.0);
+  }
+
+  // Status Badges / Pills
+  const pillY = currentCoverY + 22.0;
+  let pillX = 48.0;
+  statusBadges.slice(0, 4).forEach((badge) => {
+    const textUpper = String(badge).toUpperCase();
+    doc.setFont(fontFam, 'bold');
+    doc.setFontSize(6.7);
+    const textW = doc.getTextWidth(textUpper);
+    const pillW = textW + 16.0;
+
+    doc.setDrawColor(181, 151, 91);
+    doc.setLineWidth(1.0);
+    doc.roundedRect(pillX, pillY, pillW, 18.0, 3, 3, 'D');
+
+    doc.setTextColor(255, 255, 255);
+    doc.text(textUpper, pillX + pillW / 2, pillY + 11.5, { align: 'center' });
+    pillX += pillW + 8.0;
+  });
+
+  // Metadata
+  const metaY = pillY + 45.0;
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(255, 255, 255);
+  doc.text(`Prepared for: ${preparedFor}`, 48.0, metaY);
+  doc.text(`Presented by: ${presentedBy}`, 48.0, metaY + 18.0);
+  doc.text(`Date: ${dateStr}`, 48.0, metaY + 36.0);
+
+  // Cover Footer
+  doc.setDrawColor(181, 151, 91);
+  doc.setLineWidth(0.75);
+  doc.line(48.0, 772.0, 548.0, 772.0);
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(7.7);
+  doc.setTextColor(255, 255, 255);
+  doc.text('www.theblxrealty.com   ·   Discoverblr@theblxrealty.com   ·   +91 819777 3166', 297.6, 788.0, { align: 'center' });
+  doc.setFontSize(7.0);
+  doc.text('Private & Confidential — Prepared for Prospective Investors', 297.6, 800.0, { align: 'center' });
+
+  // ===========================================================================
+  // PAGE 2: INVESTMENT SNAPSHOT & AT A GLANCE
+  // ===========================================================================
+  doc.addPage();
+  drawLandPlotHeader(doc, 'INVESTMENT SNAPSHOT', 'Why This Parcel demands Attention', logoImg, fontFam);
+
+  // Investment Overview
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(35, 39, 45);
+  const overviewLines = doc.splitTextToSize(investOverview, 506.0);
+  doc.text(overviewLines.slice(0, 4), 45.2, 92.0, { lineHeightFactor: 1.35 });
+
+  // Three Metric Callout Cards
+  const cardY = 148.0;
+  const cardH = 54.0;
+  const cardW = 162.0;
+
+  // Card 1
+  doc.setFillColor(245, 246, 248);
+  doc.roundedRect(45.2, cardY, cardW, cardH, 4, 4, 'F');
+  doc.setDrawColor(13, 35, 72);
+  doc.setLineWidth(1.4);
+  doc.roundedRect(45.2, cardY, cardW, cardH, 4, 4, 'D');
+  doc.setFont(fontFam, 'bold');
+  doc.setFontSize(16.0);
+  doc.setTextColor(13, 35, 72);
+  doc.text(areaNumberStr, 45.2 + cardW / 2, cardY + 26.0, { align: 'center' });
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(105, 110, 118);
+  doc.text(`${areaUnitStr} — Net Buildable ${term} Area`, 45.2 + cardW / 2, cardY + 41.0, { align: 'center' });
+
+  // Card 2 (Price per Sq. Ft. using fontFam for proper ₹ symbol)
+  doc.setFillColor(245, 246, 248);
+  doc.roundedRect(217.2, cardY, cardW, cardH, 4, 4, 'F');
+  doc.setDrawColor(13, 35, 72);
+  doc.setLineWidth(1.4);
+  doc.roundedRect(217.2, cardY, cardW, cardH, 4, 4, 'D');
+  doc.setFont(fontFam, 'bold');
+  doc.setFontSize(16.0);
+  doc.setTextColor(13, 35, 72);
+  doc.text(rateStr, 217.2 + cardW / 2, cardY + 26.0, { align: 'center' });
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(105, 110, 118);
+  doc.text('Price per Sq. Ft.', 217.2 + cardW / 2, cardY + 41.0, { align: 'center' });
+
+  // Card 3 (Indicative Total Value using fontFam for proper ₹ symbol)
+  doc.setFillColor(245, 246, 248);
+  doc.roundedRect(389.2, cardY, cardW, cardH, 4, 4, 'F');
+  doc.setDrawColor(13, 35, 72);
+  doc.setLineWidth(1.4);
+  doc.roundedRect(389.2, cardY, cardW, cardH, 4, 4, 'D');
+  doc.setFont(fontFam, 'bold');
+  doc.setFontSize(16.0);
+  doc.setTextColor(13, 35, 72);
+  doc.text(totalValStr, 389.2 + cardW / 2, cardY + 26.0, { align: 'center' });
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(105, 110, 118);
+  doc.text(`Indicative Total ${term} Value`, 389.2 + cardW / 2, cardY + 41.0, { align: 'center' });
+
+  // At A Glance Section
+  doc.setFont(fontFam, 'bold');
+  doc.setFontSize(7.6);
+  doc.setTextColor(181, 151, 91);
+  doc.text('A T  A  G L A N C E', 45.2, 226.0);
+
+  let hlY = 246.0;
+  highlights.forEach((hl) => {
+    doc.setFont(fontFam, 'bold');
+    doc.setFontSize(9.3);
+    doc.setTextColor(181, 151, 91);
+    doc.text('—', 45.2, hlY);
+
+    doc.setFontSize(8.8);
+    doc.setTextColor(13, 35, 72);
+    doc.text(hl.title, 56.0, hlY);
+
+    const titleW = doc.getTextWidth(hl.title);
+    doc.setFont(fontFam, 'normal');
+    doc.setTextColor(35, 39, 45);
+
+    const maxDescW = 506.0 - (56.0 - 45.2) - titleW - 4.0;
+    const descLines = doc.splitTextToSize(hl.desc, maxDescW);
+    if (descLines.length === 1) {
+      doc.text(hl.desc, 56.0 + titleW + 4.0, hlY);
+      hlY += 26.0;
+    } else {
+      doc.text(descLines[0], 56.0 + titleW + 4.0, hlY);
+      doc.text(descLines.slice(1), 56.0, hlY + 12.0, { lineHeightFactor: 1.25 });
+      hlY += 26.0 + ((descLines.length - 1) * 12.0);
+    }
+  });
+
+  // Bottom Thesis Callout Card (if provided)
+  if (thesisTextP2 && thesisTextP2.trim()) {
+    const thesisY = Math.max(hlY + 8.0, 420.0);
+    doc.setFillColor(13, 35, 72);
+    doc.roundedRect(45.2, thesisY, 506.0, 48.0, 4, 4, 'F');
+    doc.setFont(fontFam, 'bold');
+    doc.setFontSize(8.4);
+    doc.setTextColor(255, 255, 255);
+    const thesisLines = doc.splitTextToSize(thesisTextP2, 485.0);
+    doc.text(thesisLines.slice(0, 2), 57.0, thesisY + 20.0, { lineHeightFactor: 1.35 });
+  }
+
+  drawLandPlotFooter(doc, 2, primaryLocation, fontFam);
+
+  // ===========================================================================
+  // PAGE 3: LOCATION INTELLIGENCE
+  // ===========================================================================
+  doc.addPage();
+  drawLandPlotHeader(doc, 'LOCATION INTELLIGENCE', locHeadline, logoImg, fontFam);
+
+  // Macro-Location Corridor Overview
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(35, 39, 45);
+  const corrLines = doc.splitTextToSize(corridorOverview, 506.0);
+  doc.text(corrLines.slice(0, 4), 45.2, 92.0, { lineHeightFactor: 1.35 });
+
+  let curY3 = 92.0 + (corrLines.slice(0, 4).length * 13.0) + 18.0;
+
+  // Demographic & Demand Context (if any provided)
+  if (demoItems.length > 0) {
+    doc.setFont(fontFam, 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(181, 151, 91);
+    doc.text('D E M O G R A P H I C  &  D E M A N D  C O N T E X T', 45.2, curY3);
+    curY3 += 20.0;
+
+    demoItems.forEach((item) => {
+      doc.setFont(fontFam, 'bold');
+      doc.setFontSize(9.3);
+      doc.setTextColor(181, 151, 91);
+      doc.text('—', 45.2, curY3);
+
+      doc.setFontSize(8.8);
+      doc.setTextColor(13, 35, 72);
+      doc.text(item.title, 56.0, curY3);
+
+      const titleW = doc.getTextWidth(item.title);
+      doc.setFont(fontFam, 'normal');
+      doc.setTextColor(35, 39, 45);
+
+      const maxTextW = 506.0 - (56.0 - 45.2) - titleW - 4.0;
+      const itemLines = doc.splitTextToSize(item.text, maxTextW);
+
+      if (itemLines.length === 1) {
+        doc.text(item.text, 56.0 + titleW + 4.0, curY3);
+        curY3 += 30.0;
+      } else {
+        doc.text(itemLines[0], 56.0 + titleW + 4.0, curY3);
+        doc.text(itemLines.slice(1), 56.0, curY3 + 12.0, { lineHeightFactor: 1.25 });
+        curY3 += 24.0 + ((itemLines.length - 1) * 12.0);
+      }
+    });
+  }
+
+  // Site Reference Details
+  if (siteItems.length > 0) {
+    curY3 = Math.max(curY3 + 6.0, 260.0);
+    doc.setFont(fontFam, 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(181, 151, 91);
+    doc.text('S I T E  R E F E R E N C E', 45.2, curY3);
+    curY3 += 20.0;
+
+    siteItems.forEach((item) => {
+      doc.setFont(fontFam, 'bold');
+      doc.setFontSize(9.3);
+      doc.setTextColor(181, 151, 91);
+      doc.text('—', 45.2, curY3);
+
+      doc.setFontSize(8.8);
+      doc.setTextColor(13, 35, 72);
+      doc.text(item.title, 56.0, curY3);
+
+      const titleW = doc.getTextWidth(item.title);
+      doc.setFont(fontFam, 'normal');
+      doc.setTextColor(35, 39, 45);
+
+      const maxTextW = 506.0 - (56.0 - 45.2) - titleW - 4.0;
+      const itemLines = doc.splitTextToSize(item.text, maxTextW);
+
+      if (itemLines.length === 1) {
+        doc.text(item.text, 56.0 + titleW + 4.0, curY3);
+        curY3 += 28.0;
+      } else {
+        doc.text(itemLines[0], 56.0 + titleW + 4.0, curY3);
+        doc.text(itemLines.slice(1), 56.0, curY3 + 12.0, { lineHeightFactor: 1.25 });
+        curY3 += 22.0 + ((itemLines.length - 1) * 12.0);
+      }
+    });
+  }
+
+  // Google Maps hyperlink — matches Residential Page 2 design exactly.
+  // Placed immediately after the Site Reference section, before the next section.
+  if (propertyGoogleMapsUrl) {
+    const linkText = 'View Location on Google Maps';
+    doc.setFont(fontFam, 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(23, 36, 58);
+    const linkTextWidth = doc.getTextWidth(linkText);
+    const linkX = 45.2;
+    const linkY = curY3 + 14.0;
+    doc.text(linkText, linkX, linkY);
+    doc.link(linkX, linkY - 6.0, linkTextWidth + 4.0, 12.0, {
+      url: propertyGoogleMapsUrl,
+    });
+  }
+
+  // Location Thesis Callout Box (if provided)
+  if (thesisTextP3 && thesisTextP3.trim()) {
+    const p3ThesisY = Math.max(curY3 + 8.0, 425.0);
+    doc.setFillColor(13, 35, 72);
+    doc.roundedRect(45.2, p3ThesisY, 506.0, 48.0, 4, 4, 'F');
+    doc.setFont(fontFam, 'bold');
+    doc.setFontSize(8.4);
+    doc.setTextColor(255, 255, 255);
+    const p3ThesisLines = doc.splitTextToSize(thesisTextP3, 485.0);
+    doc.text(p3ThesisLines.slice(0, 2), 57.0, p3ThesisY + 20.0, { lineHeightFactor: 1.35 });
+  }
+
+  drawLandPlotFooter(doc, 3, primaryLocation, fontFam);
+
+  // ===========================================================================
+  // PAGE 4: PROPERTY OVERVIEW & SPECIFICATIONS TABLE
+  // ===========================================================================
+  doc.addPage();
+  drawLandPlotHeader(doc, 'PROPERTY OVERVIEW', `${term} Specifications`, logoImg, fontFam);
+
+  // 9-Row Specifications Table
+  const tableX = 45.2;
+  const tableW = 506.0;
+  const col1W = 145.0;
+  const col2W = tableW - col1W;
+  let tableY = 90.0;
+  const rowH = 26.5;
+
+  const specRows = [
+    { label: 'Property Type', val: `${term} (freehold, outright sale)` },
+    { label: 'Location', val: primaryLocation },
+    { label: 'Facing', val: facingVal },
+    { label: `Net ${term} Area`, val: netAreaFull },
+    { label: 'Dimensions', val: dimensionsStr },
+    { label: 'Buffer Zone', val: bufferStr },
+    { label: 'Khata Status', val: khataStr },
+    { label: 'Price', val: rateStr.includes('per') ? rateStr : `${rateStr} per Sq. Ft.` },
+    { label: `Indicative Total ${term} Value`, val: formulaStr }
+  ];
+
+  specRows.forEach((row, idx) => {
+    const isEven = idx % 2 === 0;
+    doc.setFillColor(isEven ? 255 : 245, isEven ? 255 : 246, isEven ? 255 : 248);
+    doc.rect(tableX, tableY, tableW, rowH, 'F');
+
+    // Outer and row border
+    doc.setDrawColor(215, 219, 225);
+    doc.setLineWidth(0.6);
+    doc.rect(tableX, tableY, tableW, rowH, 'D');
+
+    // Label
+    doc.setFont(fontFam, 'bold');
+    doc.setFontSize(7.8);
+    doc.setTextColor(13, 35, 72);
+    doc.text(row.label, tableX + 8.0, tableY + 16.5);
+
+    // Value
+    doc.setFont(fontFam, idx === 7 || idx === 8 ? 'bold' : 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(35, 39, 45);
+    const valLines = doc.splitTextToSize(row.val, col2W - 16.0);
+    doc.text(valLines[0] || '', tableX + col1W + 8.0, tableY + (valLines.length > 1 ? 12.0 : 16.5));
+    if (valLines[1]) {
+      doc.text(valLines[1], tableX + col1W + 8.0, tableY + 21.0);
+    }
+
+    tableY += rowH;
+  });
+
+  // Indicative Value Summary Card
+  const valCardY = tableY + 24.0;
+  doc.setFont(fontFam, 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(181, 151, 91);
+  doc.text(`I N D I C A T I V E  ${term.toUpperCase()}  V A L U E`, tableX, valCardY);
+
+  const cardBoxY = valCardY + 12.0;
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(tableX, cardBoxY, tableW, 52.0, 4, 4, 'F');
+  doc.setDrawColor(13, 35, 72);
+  doc.setLineWidth(1.4);
+  doc.roundedRect(tableX, cardBoxY, tableW, 52.0, 4, 4, 'D');
+
+  doc.setFont(fontFam, 'bold');
+  doc.setFontSize(20.0);
+  doc.setTextColor(13, 35, 72);
+  doc.text(totalValStr, tableX + 16.0, cardBoxY + 33.0);
+
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(8.0);
+  doc.setTextColor(35, 39, 45);
+  const summaryParts = [
+    areaNumberStr !== '—' ? `${areaNumberStr} sq. ft.` : '',
+    rateStr !== 'Price on Request' ? `${rateStr}/sq. ft.` : '',
+    `${facingVal}-facing`,
+    khataStr ? khataStr.split(',')[0].trim() : ''
+  ].filter(Boolean);
+  const summaryLine = summaryParts.join(' · ');
+  doc.text(summaryLine, tableX + 190.0, cardBoxY + 31.0);
+
+  drawLandPlotFooter(doc, 4, primaryLocation, fontFam);
+
+  // ===========================================================================
+  // PAGE 5: DISCLAIMER & IMPORTANT NOTICE
+  // ===========================================================================
+  doc.addPage();
+  drawLandPlotHeader(doc, 'DISCLAIMER', 'Important Notice', logoImg, fontFam);
+
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(35, 39, 45);
+
+  const p5Para1 = `This document has been prepared by BLX Realty (trading as PallMall Property Experts Private Limited) on behalf of the seller, based on information, survey sketches, and feasibility data provided by the owning party, as of ${dateStr}. It is intended to give prospective investors a general overview of the ${primaryLocation} ${term.toLowerCase()} parcel for evaluation purposes only.`;
+  const p5Para2 = `${term} area, dimensions, buffer zone, Khata status, pricing, and all feasibility estimates referenced in this document are indicative and provided by the seller or third-party feasibility sources; BLX Realty has not independently verified title, survey measurements, zoning entitlements, or financial projections, which remain subject to change and independent confirmation.`;
+  const p5Para3 = `This document does not constitute legal, financial, tax, or investment advice, and should not be relied upon as the sole basis for any purchase or investment decision. Prospective investors should conduct independent, site-specific due diligence — including title search, survey verification, khata confirmation, zoning checks, and independent feasibility review — and consult qualified legal and financial counsel before committing capital. BLX Realty, its officers, employees, and affiliates accept no liability for any loss or damage arising directly or indirectly from reliance on the information contained in this document.`;
+
+  let discY = 92.0;
+  [p5Para1, p5Para2, p5Para3].forEach((para) => {
+    const lines = doc.splitTextToSize(para, 506.0);
+    doc.text(lines, 45.2, discY, { lineHeightFactor: 1.35 });
+    discY += (lines.length * 11.0) + 16.0;
+  });
+
+  // Entity Details
+  const entityY = Math.max(discY + 8.0, 385.0);
+  doc.setFont(fontFam, 'bold');
+  doc.setFontSize(8.0);
+  doc.setTextColor(13, 35, 72);
+  doc.text(`BLX Realty · Pvt Ltd · Private & Confidential · ${dateStr}`, 45.2, entityY);
+
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(8.3);
+  doc.setTextColor(35, 39, 45);
+  doc.text('Website: www.theblxrealty.com', 45.2, entityY + 22.0);
+  doc.text('Email: Discoverblr@theblxrealty.com', 45.2, entityY + 34.0);
+  doc.text('Phone: +91 819777 3166', 45.2, entityY + 46.0);
+
+  // Tagline at bottom
+  doc.setFont(fontFam, 'bold');
+  doc.setFontSize(7.3);
+  doc.setTextColor(181, 151, 91);
+  doc.text('BUILT ON INSIGHT. GROUNDED IN DILIGENCE.', 297.6, 706.0, { align: 'center' });
+
+  doc.setFont(fontFam, 'normal');
+  doc.setFontSize(7.0);
+  doc.setTextColor(13, 35, 72);
+  doc.text('BLX Realty — Ultra Luxury Property Management & Advisory', 297.6, 718.0, { align: 'center' });
+
+  drawLandPlotFooter(doc, 5, primaryLocation, fontFam);
+}
+
 export async function generatePropertyPdf(property, options = {}) {
   if (!property) throw new Error('No property data available');
 
@@ -1337,16 +1517,15 @@ export async function generatePropertyPdf(property, options = {}) {
     format: [595.28, 841.89],
   });
 
-  const isPlot = isPlotProperty(property);
+  const isLandOrPlot = isLandOrPlotProperty(property);
 
   // ===========================================================================
-  // CONDITIONAL 1: PROPERTY TYPE === "PLOT" (DEDICATED 3-PAGE TEMPLATE)
+  // CONDITIONAL 1: PROPERTY TYPE === "PLOT" OR "LAND" (DEDICATED 5-PAGE TEMPLATE)
   // ===========================================================================
-  if (isPlot) {
+  if (isLandOrPlot) {
     const imageUrls = (Array.isArray(property.images) ? property.images : [])
       .filter(img => img && typeof img === 'string' && img.trim() !== '' && !img.includes('photo-1545324418-cc1a3fa10c00'));
-    // Only load an image if explicitly uploaded and selected by the user through the portal.
-    // Zero automatic sourcing, zero fallback.
+
     const [fonts, userPlotImg, logoImg] = await Promise.all([
       loadFonts(),
       imageUrls[0] ? loadImage(imageUrls[0], 1090, 600) : null,
@@ -1362,19 +1541,20 @@ export async function generatePropertyPdf(property, options = {}) {
       fontFam = 'Lato';
     }
 
-    renderPlotBrochure(doc, property, userPlotImg, logoImg, fontFam);
+    renderLandPlotBrochure(doc, property, userPlotImg, logoImg, fontFam);
 
+    const pTypePrefix = (property.property_type || '').trim().toLowerCase() === 'land' ? 'Land' : 'Plot';
     const cleanName = property.name
       ? property.name.replace(/[^a-zA-Z0-9]/g, '_').replace(/__+/g, '_')
       : 'Property';
-    const filename = `BLX_Realty_Plot_${cleanName}.pdf`;
+    const filename = `BLX_Realty_${pTypePrefix}_${cleanName}.pdf`;
 
     if (typeof window !== 'undefined' && doc.save && options.save !== false) {
       doc.save(filename);
     }
 
     if (options.returnDoc) {
-      return { filename, doc, isPlot: true, pageCount: 3 };
+      return { filename, doc, isPlot: true, pageCount: 5 };
     }
 
     return filename;

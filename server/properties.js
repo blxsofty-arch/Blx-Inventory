@@ -7,8 +7,53 @@ const router = express.Router();
 // Helper to format property row from Supabase
 export function formatProperty(row) {
   if (!row) return null;
+
+  let land_details = null;
+  let google_maps_url = row.google_maps_url || '';
+  let latitude = row.latitude || '';
+  let longitude = row.longitude || '';
+  let description = row.description || '';
+
+  if (row.land_details && typeof row.land_details === 'object') {
+    land_details = row.land_details;
+  } else if (typeof row.land_details === 'string') {
+    try { land_details = JSON.parse(row.land_details); } catch {}
+  }
+
+  const pTypeLower = (row.property_type || '').trim().toLowerCase();
+  const isLandOrPlot = pTypeLower === 'land' || pTypeLower === 'plot';
+
+  if (typeof row.description === 'string' && row.description.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(row.description);
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.__is_land_plot || parsed.is_land_plot || isLandOrPlot) {
+          land_details = parsed;
+          google_maps_url = parsed.google_maps_url || google_maps_url;
+          latitude = parsed.latitude || latitude;
+          longitude = parsed.longitude || longitude;
+        } else {
+          description = parsed.text !== undefined ? parsed.text : (parsed.description !== undefined ? parsed.description : description);
+          google_maps_url = parsed.google_maps_url || google_maps_url;
+          latitude = parsed.latitude || latitude;
+          longitude = parsed.longitude || longitude;
+        }
+      }
+    } catch {}
+  }
+
+  // Generate Google Maps URL from lat/lng when only coordinates are available
+  if (!google_maps_url && latitude && longitude) {
+    google_maps_url = `https://www.google.com/maps?q=${encodeURIComponent(latitude)},${encodeURIComponent(longitude)}`;
+  }
+
   return {
     ...row,
+    description,
+    google_maps_url,
+    latitude,
+    longitude,
+    land_details,
     amenities: Array.isArray(row.amenities)
       ? row.amenities
       : (typeof row.amenities === 'string'
@@ -291,11 +336,15 @@ router.post('/', requireAdmin, async (req, res) => {
       area,
       area_numeric,
       description,
+      land_details,
       amenities,
       images,
       developer,
       status,
       original_url,
+      google_maps_url,
+      latitude,
+      longitude,
     } = req.body;
 
     if (!name || !location) {
@@ -308,6 +357,32 @@ router.post('/', requireAdmin, async (req, res) => {
     const parsedImages = await processAndUploadImages(rawImages);
     const now = new Date().toISOString();
 
+    const resolvedGoogleMapsUrl = (google_maps_url || '').trim();
+    const resolvedLatitude = (latitude || '').trim();
+    const resolvedLongitude = (longitude || '').trim();
+    const hasGoogleMapsData = !!(resolvedGoogleMapsUrl || (resolvedLatitude && resolvedLongitude));
+
+    const resolvedType = (property_type || 'Apartment').trim().toLowerCase();
+    const isLandPlot = resolvedType === 'land' || resolvedType === 'plot';
+
+    // Serialize description: Land/Plot strictly excludes Google Maps data;
+    // Eligible properties (Residential, Commercial, Flats, etc.) store Google Maps data
+    let finalDescription;
+    if (isLandPlot) {
+      finalDescription = land_details && typeof land_details === 'object'
+        ? JSON.stringify({ ...land_details, __is_land_plot: true })
+        : (description || '');
+    } else if (hasGoogleMapsData) {
+      finalDescription = JSON.stringify({
+        text: description || '',
+        google_maps_url: resolvedGoogleMapsUrl,
+        latitude: resolvedLatitude,
+        longitude: resolvedLongitude,
+      });
+    } else {
+      finalDescription = description || '';
+    }
+
     const insertPayload = {
       id,
       name: name.trim(),
@@ -318,7 +393,7 @@ router.post('/', requireAdmin, async (req, res) => {
       price_numeric: Number(price_numeric) || 0,
       area: area || 'N/A',
       area_numeric: Number(area_numeric) || 0,
-      description: description || '',
+      description: finalDescription,
       amenities: parsedAmenities,
       images: parsedImages,
       developer: developer || 'BLX Curated Partner',
@@ -341,7 +416,8 @@ router.post('/', requireAdmin, async (req, res) => {
     res.status(201).json(formatProperty(data));
   } catch (error) {
     console.error('Error adding property to Supabase:', error);
-    res.status(500).json({ error: 'Failed to add property' });
+    const detail = error?.message || 'Unknown database error';
+    res.status(500).json({ error: `Failed to add property: ${detail}` });
   }
 });
 
@@ -371,11 +447,15 @@ router.put('/:id', requireAdmin, async (req, res) => {
       area,
       area_numeric,
       description,
+      land_details,
       amenities,
       images,
       developer,
       status,
       original_url,
+      google_maps_url,
+      latitude,
+      longitude,
     } = req.body;
 
     const parsedAmenities = amenities !== undefined
@@ -388,6 +468,54 @@ router.put('/:id', requireAdmin, async (req, res) => {
       parsedImages = await processAndUploadImages(rawImages);
     }
 
+    // Extract existing Google Maps data from description JSON (both land_details and regular)
+    let existingGoogleMapsUrl = '';
+    let existingLatitude = '';
+    let existingLongitude = '';
+    let existingDescriptionText = description !== undefined ? description : existing.description;
+    if (typeof existing.description === 'string' && existing.description.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(existing.description);
+        if (parsed && typeof parsed === 'object') {
+          existingGoogleMapsUrl = parsed.google_maps_url || '';
+          existingLatitude = parsed.latitude || '';
+          existingLongitude = parsed.longitude || '';
+          if (!parsed.__is_land_plot && parsed.text !== undefined && description === undefined) {
+            existingDescriptionText = parsed.text;
+          }
+        }
+      } catch {}
+    }
+
+    const resolvedGoogleMapsUrl = google_maps_url !== undefined ? google_maps_url.trim() : existingGoogleMapsUrl;
+    const resolvedLatitude = latitude !== undefined ? latitude.trim() : existingLatitude;
+    const resolvedLongitude = longitude !== undefined ? longitude.trim() : existingLongitude;
+    const hasGoogleMapsData = !!(resolvedGoogleMapsUrl || (resolvedLatitude && resolvedLongitude));
+
+    const resolvedType = (property_type !== undefined ? property_type : existing.property_type || '').trim().toLowerCase();
+    const isLandPlot = resolvedType === 'land' || resolvedType === 'plot';
+
+    // Rebuild description: Land/Plot strictly excludes Google Maps data;
+    // Eligible properties (Residential, Commercial, Flats, etc.) store Google Maps data
+    let finalDescription;
+    if (isLandPlot) {
+      if (land_details && typeof land_details === 'object' && Object.keys(land_details).length > 0) {
+        finalDescription = JSON.stringify({ ...land_details, __is_land_plot: true });
+      } else {
+        finalDescription = existingDescriptionText || '';
+      }
+    } else if (hasGoogleMapsData) {
+      // Non-land/plot: store in description JSON
+      finalDescription = JSON.stringify({
+        text: existingDescriptionText || '',
+        google_maps_url: resolvedGoogleMapsUrl,
+        latitude: resolvedLatitude,
+        longitude: resolvedLongitude,
+      });
+    } else {
+      finalDescription = existingDescriptionText || '';
+    }
+
     const updatePayload = {
       name: name !== undefined ? name : existing.name,
       location: location !== undefined ? location : existing.location,
@@ -397,7 +525,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
       price_numeric: price_numeric !== undefined ? Number(price_numeric) : existing.price_numeric,
       area: area !== undefined ? area : existing.area,
       area_numeric: area_numeric !== undefined ? Number(area_numeric) : existing.area_numeric,
-      description: description !== undefined ? description : existing.description,
+      description: finalDescription,
       amenities: parsedAmenities,
       images: parsedImages,
       developer: developer !== undefined ? developer : existing.developer,
@@ -418,7 +546,8 @@ router.put('/:id', requireAdmin, async (req, res) => {
     res.json(formatProperty(updated));
   } catch (error) {
     console.error('Error updating property in Supabase:', error);
-    res.status(500).json({ error: 'Failed to update property' });
+    const detail = error?.message || 'Unknown database error';
+    res.status(500).json({ error: `Failed to update property: ${detail}` });
   }
 });
 
