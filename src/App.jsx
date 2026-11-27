@@ -163,6 +163,8 @@ function AppContent() {
   // WhatsApp Share / Contact Handler
   // Synchronous click handler: opens the WhatsApp tab directly in the user gesture
   // (no await/Promise before window.open) to avoid production popup blocking.
+  // Synchronous click handler: opens the WhatsApp tab directly in the user gesture
+  // (no await/Promise before window.open) to avoid production popup blocking.
   const handleShareWhatsApp = (property) => {
     if (sharingPropertyId) return;
     let whatsappTab = null;
@@ -170,6 +172,8 @@ function AppContent() {
       whatsappTab = window.open('about:blank', '_blank');
     }
     if (!whatsappTab) {
+      // Genuine popup block: the browser refused to create the tab.
+      console.error('WhatsApp popup blocked: window.open returned null');
       setShareToast({
         type: 'error',
         title: 'Pop-up Blocked',
@@ -177,13 +181,23 @@ function AppContent() {
       });
       return;
     }
-    // Kick off the async download + navigation without awaiting (keeps gesture context)
+    // Async work happens after the tab is already open.
     (async () => {
       try {
         const propId = property?.id || 'general';
         setSharingPropertyId(propId);
         const whatsappUrl = buildWhatsAppUrl(property);
-        whatsappTab.location.href = whatsappUrl;
+        try {
+          whatsappTab.location.href = whatsappUrl;
+        } catch (navErr) {
+          console.error('WhatsApp navigation failed:', navErr);
+          setShareToast({
+            type: 'error',
+            title: 'WhatsApp Open Failed',
+            message: 'Could not navigate to WhatsApp. Please try again.',
+          });
+          return;
+        }
         const { filename } = await sharePropertyOnWhatsApp(property);
         setShareToast({
           type: 'success',
