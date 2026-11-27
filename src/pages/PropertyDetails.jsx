@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { getPropertyGoogleMapsUrl } from '../services/googleMaps';
 import ImageGallery from '../components/ImageGallery';
 import WhatsAppIcon from '../components/WhatsAppIcon';
+import { buildWhatsAppUrl } from '../services/shareService';
 import { useAuth } from '../context/AuthContext';
 import { 
   ArrowLeft, 
@@ -188,16 +189,18 @@ export default function PropertyDetails({
           </button>
 
           {/* WhatsApp Direct Contact */}
-          <button
-            type="button"
+          <a
+            href={buildWhatsAppUrl(property)}
+            target="_blank"
+            rel="noopener noreferrer"
             className="btn btn-whatsapp"
+            style={{ textDecoration: 'none', opacity: isSharing ? 0.6 : 1, pointerEvents: isSharing ? 'none' : 'auto' }}
             onClick={() => onShareWhatsApp(property)}
-            disabled={isSharing}
             title="Chat with BLX Realty on WhatsApp"
           >
             <WhatsAppIcon size={16} />
             <span>{isSharing ? 'Connecting...' : 'WhatsApp'}</span>
-          </button>
+          </a>
 
           {/* Email Brochure Share */}
           <button
@@ -459,17 +462,18 @@ export default function PropertyDetails({
             </div>
 
             {/* Direct WhatsApp Contact Button */}
-            <button
-              type="button"
+            <a
+              href={buildWhatsAppUrl(property)}
+              target="_blank"
+              rel="noopener noreferrer"
               className="btn btn-whatsapp"
-              style={{ width: '100%', padding: '0.7rem 1rem', fontSize: '0.88rem', marginBottom: '1.25rem' }}
+              style={{ width: '100%', padding: '0.7rem 1rem', fontSize: '0.88rem', marginBottom: '1.25rem', textDecoration: 'none', opacity: isSharing ? 0.6 : 1, pointerEvents: isSharing ? 'none' : 'auto' }}
               onClick={() => onShareWhatsApp(property)}
-              disabled={isSharing}
               title="Chat with BLX Realty on WhatsApp"
             >
               <WhatsAppIcon size={17} />
               <span>{isSharing ? 'Connecting...' : 'Chat on WhatsApp'}</span>
-            </button>
+            </a>
 
             {/* Sales Advisor Consultation Guide */}
             <div style={{ background: 'var(--bg-subtle)', borderRadius: 'var(--radius-md)', padding: '1rem', border: '1px solid var(--border-subtle)' }}>

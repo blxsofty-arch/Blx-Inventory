@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { MapPin, Edit3, Trash2, ArrowRight, ChevronDown, FileDown, Mail } from 'lucide-react';
 import WhatsAppIcon from './WhatsAppIcon';
+import { buildWhatsAppUrl } from '../services/shareService';
 import { useAuth } from '../context/AuthContext';
 
 export default function PropertyRow({ 
@@ -153,15 +154,17 @@ export default function PropertyRow({
           <FileDown size={14} />
         </button>
 
-        <button
-          type="button"
+        <a
+          href={buildWhatsAppUrl(property)}
+          target="_blank"
+          rel="noopener noreferrer"
           className="btn btn-whatsapp btn-icon-only"
           title="Chat with BLX Realty on WhatsApp"
+          style={{ textDecoration: 'none', opacity: isSharing ? 0.6 : 1, pointerEvents: isSharing ? 'none' : 'auto' }}
           onClick={() => onShareWhatsApp && onShareWhatsApp(property)}
-          disabled={isSharing}
         >
           <WhatsAppIcon size={15} />
-        </button>
+        </a>
 
         <button
           type="button"

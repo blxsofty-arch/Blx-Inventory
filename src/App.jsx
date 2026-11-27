@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { api } from './api/client';
-import { sharePropertyOnWhatsApp, sharePropertyViaEmail, buildWhatsAppUrl } from './services/shareService';
+import { sharePropertyOnWhatsApp, sharePropertyViaEmail } from './services/shareService';
 import EmailShareModal from './components/EmailShareModal';
 import { generatePropertyPdf } from './services/pdfGenerator';
 import Navbar from './components/Navbar';
@@ -165,59 +165,33 @@ function AppContent() {
   // (no await/Promise before window.open) to avoid production popup blocking.
   // Synchronous click handler: opens the WhatsApp tab directly in the user gesture
   // (no await/Promise before window.open) to avoid production popup blocking.
-  const handleShareWhatsApp = (property) => {
+  // WhatsApp Share / Contact Handler
+  // The visible control is now a real <a target="_blank">, so navigation is native and
+  // not blocked by popup policies. This handler only performs the PDF download + toast.
+  const handleShareWhatsApp = async (property) => {
     if (sharingPropertyId) return;
-    let whatsappTab = null;
-    if (typeof window !== 'undefined') {
-      whatsappTab = window.open('about:blank', '_blank');
-    }
-    if (!whatsappTab) {
-      // Genuine popup block: the browser refused to create the tab.
-      console.error('WhatsApp popup blocked: window.open returned null');
+    try {
+      const propId = property?.id || 'general';
+      setSharingPropertyId(propId);
+      const { filename } = await sharePropertyOnWhatsApp(property);
+      setShareToast({
+        type: 'success',
+        title: 'Brochure Downloaded & WhatsApp Ready',
+        message: property?.name
+          ? `Brochure "${filename || property.name}" downloaded. WhatsApp opened in a separate tab with pre-filled greeting.`
+          : 'Brochure downloaded. WhatsApp opened in a separate tab.',
+        showAttachmentReminder: true,
+      });
+    } catch (err) {
+      console.error('Failed to download brochure for WhatsApp share:', err);
       setShareToast({
         type: 'error',
-        title: 'Pop-up Blocked',
-        message: 'Please allow pop-ups for this site, then try WhatsApp again.',
+        title: 'WhatsApp Share Failed',
+        message: err.message || 'Failed to process WhatsApp share. Please try again.',
       });
-      return;
+    } finally {
+      setSharingPropertyId(null);
     }
-    // Async work happens after the tab is already open.
-    (async () => {
-      try {
-        const propId = property?.id || 'general';
-        setSharingPropertyId(propId);
-        const whatsappUrl = buildWhatsAppUrl(property);
-        try {
-          whatsappTab.location.href = whatsappUrl;
-        } catch (navErr) {
-          console.error('WhatsApp navigation failed:', navErr);
-          setShareToast({
-            type: 'error',
-            title: 'WhatsApp Open Failed',
-            message: 'Could not navigate to WhatsApp. Please try again.',
-          });
-          return;
-        }
-        const { filename } = await sharePropertyOnWhatsApp(property);
-        setShareToast({
-          type: 'success',
-          title: 'Brochure Downloaded & WhatsApp Ready',
-          message: property?.name
-            ? `Brochure "${filename || property.name}" downloaded. WhatsApp opened in a separate tab with pre-filled greeting.`
-            : 'Brochure downloaded. WhatsApp opened in a separate tab.',
-          showAttachmentReminder: true,
-        });
-      } catch (err) {
-        console.error('Failed to open WhatsApp & download brochure:', err);
-        setShareToast({
-          type: 'error',
-          title: 'WhatsApp Share Failed',
-          message: err.message || 'Failed to process WhatsApp share. Please try again.',
-        });
-      } finally {
-        setSharingPropertyId(null);
-      }
-    })();
   };
 
   // Email Share Workflow Handlers

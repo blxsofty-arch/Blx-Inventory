@@ -14,6 +14,9 @@ import {
   Mail
 } from 'lucide-react';
 import WhatsAppIcon from './WhatsAppIcon';
+import { buildWhatsAppUrl } from '../services/shareService';
+
+// ... (existing imports above)
 import { useAuth } from '../context/AuthContext';
 
 export default function PropertyCard({ 
@@ -214,17 +217,18 @@ export default function PropertyCard({
             <span>{isGenerating ? 'Generating...' : 'Brochure'}</span>
           </button>
 
-          <button
-            type="button"
-            className="btn btn-whatsapp"
-            style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem' }}
-            onClick={() => onShareWhatsApp && onShareWhatsApp(property)}
-            disabled={isSharing}
-            title="Download brochure & share on WhatsApp"
-          >
-            <WhatsAppIcon size={13} />
-            <span>{isSharing ? 'Sharing...' : 'WhatsApp'}</span>
-          </button>
+            <a
+              href={buildWhatsAppUrl(property)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-whatsapp"
+              style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem', textDecoration: 'none', opacity: isSharing ? 0.6 : 1, pointerEvents: isSharing ? 'none' : 'auto' }}
+              onClick={() => onShareWhatsApp && onShareWhatsApp(property)}
+              title="Download brochure & share on WhatsApp"
+            >
+              <WhatsAppIcon size={13} />
+              <span>{isSharing ? 'Sharing...' : 'WhatsApp'}</span>
+            </a>
 
           <button
             type="button"
