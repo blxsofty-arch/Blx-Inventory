@@ -163,14 +163,26 @@ function AppContent() {
   // WhatsApp Share / Contact Handler
   const handleShareWhatsApp = async (property) => {
     if (sharingPropertyId) return;
-    // Open WhatsApp synchronously within the original user click (avoids popup blockers in production)
-    const whatsappUrl = buildWhatsAppUrl(property);
+    // Open a blank tab SYNCHRONOUSLY within the original click event (before any async work)
+    // so popup blockers don't kill it. We navigate it to WhatsApp after building the URL.
+    let whatsappTab = null;
     if (typeof window !== 'undefined') {
-      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+      whatsappTab = window.open('about:blank', '_blank');
+    }
+    if (!whatsappTab) {
+      setShareToast({
+        type: 'error',
+        title: 'Pop-up Blocked',
+        message: 'Please allow pop-ups for this site, then try WhatsApp again.',
+      });
+      return;
     }
     try {
       const propId = property?.id || 'general';
       setSharingPropertyId(propId);
+      const whatsappUrl = buildWhatsAppUrl(property);
+      // Navigate the already-opened tab to the WhatsApp URL
+      whatsappTab.location.href = whatsappUrl;
       const { filename } = await sharePropertyOnWhatsApp(property);
       setShareToast({
         type: 'success',
