@@ -224,15 +224,12 @@ export function buildWhatsAppUrl(property, recipientPhone = '') {
  * @returns {Promise<{ success: boolean, url: string, message: string, filename: string }>}
  */
 export async function sharePropertyOnWhatsApp(property, recipientPhone = '') {
+  // WhatsApp tab is opened synchronously by the caller (App.jsx) to satisfy popup-blocker
+  // user-gesture requirements in production. Here we only perform the PDF download.
   const whatsappUrl = buildWhatsAppUrl(property, recipientPhone);
   const message = buildWhatsAppMessage(property);
 
-  // 1. Open WhatsApp in a separate tab/window immediately during click handler
-  if (typeof window !== 'undefined') {
-    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
-  }
-
-  // 2. Download the PDF brochure for the currently selected property (keeps SPA state intact)
+  // Download the PDF brochure for the currently selected property (keeps SPA state intact)
   let filename = '';
   if (property && property.name) {
     try {

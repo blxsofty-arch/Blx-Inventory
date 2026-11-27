@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { api } from './api/client';
-import { sharePropertyOnWhatsApp, sharePropertyViaEmail } from './services/shareService';
+import { sharePropertyOnWhatsApp, sharePropertyViaEmail, buildWhatsAppUrl } from './services/shareService';
 import EmailShareModal from './components/EmailShareModal';
 import { generatePropertyPdf } from './services/pdfGenerator';
 import Navbar from './components/Navbar';
@@ -163,6 +163,11 @@ function AppContent() {
   // WhatsApp Share / Contact Handler
   const handleShareWhatsApp = async (property) => {
     if (sharingPropertyId) return;
+    // Open WhatsApp synchronously within the original user click (avoids popup blockers in production)
+    const whatsappUrl = buildWhatsAppUrl(property);
+    if (typeof window !== 'undefined') {
+      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+    }
     try {
       const propId = property?.id || 'general';
       setSharingPropertyId(propId);
