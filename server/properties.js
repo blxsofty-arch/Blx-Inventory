@@ -12,6 +12,7 @@ export function formatProperty(row) {
   let google_maps_url = row.google_maps_url || '';
   let latitude = row.latitude || '';
   let longitude = row.longitude || '';
+  let site_sketch_url = row.site_sketch_url || '';
   let description = row.description || '';
 
   if (row.land_details && typeof row.land_details === 'object') {
@@ -32,6 +33,7 @@ export function formatProperty(row) {
           google_maps_url = parsed.google_maps_url || google_maps_url;
           latitude = parsed.latitude || latitude;
           longitude = parsed.longitude || longitude;
+          site_sketch_url = parsed.site_sketch_url || site_sketch_url;
         } else {
           description = parsed.text !== undefined ? parsed.text : (parsed.description !== undefined ? parsed.description : description);
           google_maps_url = parsed.google_maps_url || google_maps_url;
@@ -53,6 +55,7 @@ export function formatProperty(row) {
     google_maps_url,
     latitude,
     longitude,
+    site_sketch_url,
     land_details,
     amenities: Array.isArray(row.amenities)
       ? row.amenities
@@ -345,6 +348,7 @@ router.post('/', requireAdmin, async (req, res) => {
       google_maps_url,
       latitude,
       longitude,
+      site_sketch_url,
     } = req.body;
 
     if (!name || !location) {
@@ -362,16 +366,16 @@ router.post('/', requireAdmin, async (req, res) => {
     const resolvedLongitude = (longitude || '').trim();
     const hasGoogleMapsData = !!(resolvedGoogleMapsUrl || (resolvedLatitude && resolvedLongitude));
 
-    const resolvedType = (property_type || 'Apartment').trim().toLowerCase();
-    const isLandPlot = resolvedType === 'land' || resolvedType === 'plot';
-
-    // Serialize description: Land/Plot strictly excludes Google Maps data;
-    // Eligible properties (Residential, Commercial, Flats, etc.) store Google Maps data
     let finalDescription;
-    if (isLandPlot) {
-      finalDescription = land_details && typeof land_details === 'object'
-        ? JSON.stringify({ ...land_details, __is_land_plot: true })
-        : (description || '');
+    if (land_details && typeof land_details === 'object') {
+      const landPayload = { ...land_details, __is_land_plot: true };
+      if (hasGoogleMapsData) {
+        landPayload.google_maps_url = resolvedGoogleMapsUrl;
+        landPayload.latitude = resolvedLatitude;
+        landPayload.longitude = resolvedLongitude;
+      }
+      if (site_sketch_url) landPayload.site_sketch_url = site_sketch_url;
+      finalDescription = JSON.stringify(landPayload);
     } else if (hasGoogleMapsData) {
       finalDescription = JSON.stringify({
         text: description || '',
@@ -456,6 +460,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
       google_maps_url,
       latitude,
       longitude,
+      site_sketch_url,
     } = req.body;
 
     const parsedAmenities = amenities !== undefined
@@ -472,6 +477,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
     let existingGoogleMapsUrl = '';
     let existingLatitude = '';
     let existingLongitude = '';
+    let existingSiteSketchUrl = '';
     let existingDescriptionText = description !== undefined ? description : existing.description;
     if (typeof existing.description === 'string' && existing.description.trim().startsWith('{')) {
       try {
@@ -480,6 +486,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
           existingGoogleMapsUrl = parsed.google_maps_url || '';
           existingLatitude = parsed.latitude || '';
           existingLongitude = parsed.longitude || '';
+          existingSiteSketchUrl = parsed.site_sketch_url || '';
           if (!parsed.__is_land_plot && parsed.text !== undefined && description === undefined) {
             existingDescriptionText = parsed.text;
           }
@@ -495,15 +502,19 @@ router.put('/:id', requireAdmin, async (req, res) => {
     const resolvedType = (property_type !== undefined ? property_type : existing.property_type || '').trim().toLowerCase();
     const isLandPlot = resolvedType === 'land' || resolvedType === 'plot';
 
-    // Rebuild description: Land/Plot strictly excludes Google Maps data;
-    // Eligible properties (Residential, Commercial, Flats, etc.) store Google Maps data
+    // Rebuild description: merge Google Maps + Site Sketch into land_details for Land/Plot;
+    // store Google Maps in description JSON for other types.
     let finalDescription;
-    if (isLandPlot) {
-      if (land_details && typeof land_details === 'object' && Object.keys(land_details).length > 0) {
-        finalDescription = JSON.stringify({ ...land_details, __is_land_plot: true });
-      } else {
-        finalDescription = existingDescriptionText || '';
+    if (land_details && typeof land_details === 'object' && Object.keys(land_details).length > 0) {
+      const landPayload = { ...land_details, __is_land_plot: true };
+      if (hasGoogleMapsData) {
+        landPayload.google_maps_url = resolvedGoogleMapsUrl;
+        landPayload.latitude = resolvedLatitude;
+        landPayload.longitude = resolvedLongitude;
       }
+      const resolvedSketch = site_sketch_url !== undefined ? site_sketch_url : existingSiteSketchUrl;
+      if (resolvedSketch) landPayload.site_sketch_url = resolvedSketch;
+      finalDescription = JSON.stringify(landPayload);
     } else if (hasGoogleMapsData) {
       // Non-land/plot: store in description JSON
       finalDescription = JSON.stringify({
@@ -514,6 +525,15 @@ router.put('/:id', requireAdmin, async (req, res) => {
       });
     } else {
       finalDescription = existingDescriptionText || '';
+      // Preserve existing site_sketch_url for Land/Plot even without land_details
+      if (existingSiteSketchUrl && typeof existing.description === 'string') {
+        try {
+          const parsed = JSON.parse(existing.description);
+          if (parsed && parsed.__is_land_plot) {
+            finalDescription = JSON.stringify({ ...parsed, site_sketch_url: existingSiteSketchUrl });
+          }
+        } catch {}
+      }
     }
 
     const updatePayload = {

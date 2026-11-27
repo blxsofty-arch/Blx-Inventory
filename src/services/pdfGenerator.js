@@ -75,7 +75,7 @@ async function loadFonts() {
 /**
  * Loads an image from URL or path, preserves natural proportions without stretching or distortion.
  */
-async function loadImage(url, targetW = 800, targetH = 600) {
+async function loadImage(url, targetW = 800, targetH = 600, contain = false) {
   if (!url) return null;
 
   if (url.startsWith('data:')) {
@@ -120,6 +120,17 @@ async function loadImage(url, targetW = 800, targetH = 600) {
       try {
         const nw = img.naturalWidth || img.width || 800;
         const nh = img.naturalHeight || img.height || 600;
+        if (contain) {
+          const canvas = document.createElement('canvas');
+          canvas.width = nw;
+          canvas.height = nh;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, nw, nh);
+          ctx.drawImage(img, 0, 0, nw, nh);
+          resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.92), width: nw, height: nh, aspect: nw / nh });
+          return;
+        }
         const aspect = nw / nh;
         const targetAspect = targetW / targetH;
 
@@ -962,7 +973,8 @@ function drawLandPlotFooter(doc, pageNum, propertyLocation, fontFam) {
  * Cloned from reference PDF (media_1795426095051_412a1243.pdf)
  * -----------------------------------------------------------------------------
  */
-function renderLandPlotBrochure(doc, property, userPlotImg, logoImg, fontFam) {
+  function renderLandPlotBrochure(doc, property, userPlotImg, logoImg, fontFam, sketchImg) {
+    const hasSketch = !!sketchImg?.dataUrl;
   const pType = (property.property_type || '').trim().toLowerCase();
   const isLand = pType === 'land';
   const term = isLand ? 'Land' : 'Plot';
@@ -1460,7 +1472,87 @@ function renderLandPlotBrochure(doc, property, userPlotImg, logoImg, fontFam) {
   drawLandPlotFooter(doc, 4, primaryLocation, fontFam);
 
   // ===========================================================================
-  // PAGE 5: DISCLAIMER & IMPORTANT NOTICE
+  // OPTIONAL SKETCH PAGE (only when a Site Sketch is designated) — inserted after Page 4
+  // ===========================================================================
+  if (hasSketch) {
+    doc.addPage();
+    // (Outer page border removed per design update)
+
+    // Header left: eyebrow + title
+    doc.setFont(fontFam, 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(120, 125, 135);
+    doc.text('SURVEY REFERENCE', 50.0, 40.0, { charSpace: 1.6 });
+
+    doc.setFont('times', 'bold');
+    doc.setFontSize(21.0);
+    doc.setTextColor(13, 35, 72);
+    doc.text('Site Sketch & Boundary Plan', 50.0, 66.0);
+
+    // Logo top-right, right edge aligned with diagram container (right margin 50 -> x=545.28, width 56)
+    try {
+      doc.addImage(BLX_LOGO_BASE64, 'PNG', 495.0, 16.0, 56.0, 43.0, 'BLX_LOGO', 'FAST');
+    } catch (e) {
+      if (logoImg?.dataUrl) {
+        doc.addImage(logoImg.dataUrl, 'PNG', 495.0, 16.0, 56.0, 43.0, 'BLX_LOGO', 'FAST');
+      }
+    }
+
+    // Introductory summary (two lines)
+    doc.setFont(fontFam, 'normal');
+    doc.setFontSize(9.8);
+    doc.setTextColor(35, 39, 45);
+    const summary = 'The following site sketch illustrates the plot boundary, buffer limits, access, and key survey references for the subject parcel. All dimensions and annotations are indicative and subject to final survey verification.';
+    const summaryLines = doc.splitTextToSize(summary, 595.28 - 100.0);
+    doc.text(summaryLines.slice(0, 2), 50.0, 92.0, { lineHeightFactor: 1.35 });
+
+    // Diagram container (aspect ratio ~1.49:1)
+    const contX = 50.0;
+    const contW = 595.28 - 100.0; // 495.28
+    const contH = contW / 1.49;    // ~332.4
+    const contY = 92.0 + 18.0 + (summaryLines.slice(0,2).length * 13.0);
+    doc.setFillColor(255, 255, 255);
+    doc.rect(contX, contY, contW, contH, 'F');
+    doc.setDrawColor(201, 205, 211);
+    doc.setLineWidth(0.6);
+    doc.rect(contX, contY, contW, contH, 'D');
+
+    // Fit sketch proportionally inside container (with inner padding)
+    const pad = 8.0;
+    const innerX = contX + pad;
+    const innerY = contY + pad;
+    const innerW = contW - pad * 2;
+    const innerH = contH - pad * 2;
+    try {
+      // preserve aspect ratio
+      const img = sketchImg;
+      // jsPDF addImage with width/height; compute fit
+      const aspect = (img.width && img.height) ? (img.width / img.height) : (innerW / innerH);
+      let drawW = innerW;
+      let drawH = drawW / aspect;
+      if (drawH > innerH) { drawH = innerH; drawW = drawH * aspect; }
+      const drawX = innerX + (innerW - drawW) / 2;
+      const drawY = innerY + (innerH - drawH) / 2;
+      doc.addImage(img.dataUrl, 'JPEG', drawX, drawY, drawW, drawH, undefined, 'FAST');
+    } catch (e) {
+      // leave container empty
+    }
+
+    // Disclaimer below diagram
+    const discY = contY + contH + 12.0;
+    doc.setFont(fontFam, 'italic');
+    doc.setFontSize(8.8);
+    doc.setTextColor(105, 110, 118);
+    const disc = 'Disclaimer: The above sketch is indicative and for reference only. Boundaries, dimensions and annotations are subject to final survey verification. BLX Realty does not guarantee the accuracy of the depicted measurements.';
+    const discLines = doc.splitTextToSize(disc, contW);
+    doc.text(discLines.slice(0, 3), 50.0, discY, { lineHeightFactor: 1.3 });
+
+    // Footer — clone from existing brochure pages
+    drawLandPlotFooter(doc, 5, primaryLocation, fontFam);
+  }
+
+  // ===========================================================================
+  // PAGE 5: DISCLAIMER & IMPORTANT NOTICE  (becomes Page 6 when sketch present)
   // ===========================================================================
   doc.addPage();
   drawLandPlotHeader(doc, 'DISCLAIMER', 'Important Notice', logoImg, fontFam);
@@ -1505,7 +1597,7 @@ function renderLandPlotBrochure(doc, property, userPlotImg, logoImg, fontFam) {
   doc.setTextColor(13, 35, 72);
   doc.text('BLX Realty — Ultra Luxury Property Management & Advisory', 297.6, 718.0, { align: 'center' });
 
-  drawLandPlotFooter(doc, 5, primaryLocation, fontFam);
+  drawLandPlotFooter(doc, hasSketch ? 6 : 5, primaryLocation, fontFam);
 }
 
 export async function generatePropertyPdf(property, options = {}) {
@@ -1526,11 +1618,27 @@ export async function generatePropertyPdf(property, options = {}) {
     const imageUrls = (Array.isArray(property.images) ? property.images : [])
       .filter(img => img && typeof img === 'string' && img.trim() !== '' && !img.includes('photo-1545324418-cc1a3fa10c00'));
 
-    const [fonts, userPlotImg, logoImg] = await Promise.all([
+    let sketchUrl = property.site_sketch_url && typeof property.site_sketch_url === 'string' && property.site_sketch_url.trim() !== ''
+      ? property.site_sketch_url.trim()
+      : null;
+    if (!sketchUrl && property.land_details && property.land_details.site_sketch_url) {
+      sketchUrl = String(property.land_details.site_sketch_url).trim();
+    }
+    if (!sketchUrl && typeof property.description === 'string' && property.description.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(property.description);
+        if (parsed && parsed.site_sketch_url) sketchUrl = String(parsed.site_sketch_url).trim();
+      } catch {}
+    }
+    console.log('[PDF] land/plot sketchUrl =', sketchUrl, '| site_sketch_url raw =', property.site_sketch_url);
+
+    const [fonts, userPlotImg, logoImg, sketchImg] = await Promise.all([
       loadFonts(),
       imageUrls[0] ? loadImage(imageUrls[0], 1090, 600) : null,
       loadImage('/blx-logo.png', 500, 380),
+      sketchUrl ? loadImage(sketchUrl, 1090, 1200, true) : null,
     ]);
+    console.log('[PDF] sketchImg loaded =', !!sketchImg?.dataUrl);
 
     let fontFam = 'helvetica';
     if (fonts) {
@@ -1541,7 +1649,7 @@ export async function generatePropertyPdf(property, options = {}) {
       fontFam = 'Lato';
     }
 
-    renderLandPlotBrochure(doc, property, userPlotImg, logoImg, fontFam);
+    renderLandPlotBrochure(doc, property, userPlotImg, logoImg, fontFam, sketchImg);
 
     const pTypePrefix = (property.property_type || '').trim().toLowerCase() === 'land' ? 'Land' : 'Plot';
     const cleanName = property.name
@@ -1549,12 +1657,14 @@ export async function generatePropertyPdf(property, options = {}) {
       : 'Property';
     const filename = `BLX_Realty_${pTypePrefix}_${cleanName}.pdf`;
 
+    const pageCount = sketchImg?.dataUrl ? 6 : 5;
+
     if (typeof window !== 'undefined' && doc.save && options.save !== false) {
       doc.save(filename);
     }
 
     if (options.returnDoc) {
-      return { filename, doc, isPlot: true, pageCount: 5 };
+      return { filename, doc, isPlot: true, pageCount };
     }
 
     return filename;

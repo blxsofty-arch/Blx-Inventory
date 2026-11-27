@@ -1053,8 +1053,17 @@ input, select, textarea {
 
 .details-grid {
   display: grid;
-  grid-template-columns: 2.1fr 1fr;
+  grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr);
   gap: 2rem;
+}
+
+.details-grid > * {
+  min-width: 0;
+}
+
+.details-grid .gallery-showcase,
+.details-grid .gallery-main-img {
+  max-width: 100%;
 }
 
 .content-section-card {

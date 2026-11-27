@@ -66,6 +66,7 @@ export default function PropertyDetails({
     }
   }, [propertyId]);
 
+
   const handleStatusSelect = async (newStatus) => {
     try {
       await onStatusChange(property.id, newStatus);
@@ -110,11 +111,13 @@ export default function PropertyDetails({
     );
   }
 
+
   const statusKey = (property.status || 'Available').toLowerCase().replace(' ', '-');
   const googleMapsUrl = getPropertyGoogleMapsUrl(property);
 
   return (
     <div>
+
       {/* Top Breadcrumb & Action Navigation */}
       <div className="details-breadcrumb-bar">
         <button className="btn btn-secondary" onClick={onBack}>

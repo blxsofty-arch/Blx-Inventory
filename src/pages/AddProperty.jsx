@@ -57,7 +57,8 @@ export default function AddProperty({ onBack, onSave, initialData }) {
     longitude: '',
     description: '',
     amenities: [],
-    images: []
+    images: [],
+    site_sketch_url: ''
   });
 
   const [customAmenity, setCustomAmenity] = useState('');
@@ -129,7 +130,8 @@ export default function AddProperty({ onBack, onSave, initialData }) {
         amenities: Array.isArray(initialData.amenities) ? initialData.amenities : [],
         images: Array.isArray(initialData.images) && initialData.images.length > 0
           ? initialData.images
-          : []
+          : [],
+        site_sketch_url: initialData.site_sketch_url || (initialData.land_details && initialData.land_details.site_sketch_url) || ''
       });
 
       // Populate land details if available
@@ -303,6 +305,13 @@ export default function AddProperty({ onBack, onSave, initialData }) {
     });
   };
 
+  const handleSetSketch = (imgSrc) => {
+    setFormData((prev) => ({ ...prev, site_sketch_url: imgSrc }));
+  };
+  const handleClearSketch = () => {
+    setFormData((prev) => ({ ...prev, site_sketch_url: '' }));
+  };
+
   // Form Submit Handler
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -368,6 +377,7 @@ export default function AddProperty({ onBack, onSave, initialData }) {
           ...landDetails,
           hero_headline: submissionName,
           primary_location: submissionLocation,
+          site_sketch_url: formData.site_sketch_url || ''
         };
         payloadToSave.land_details = fullLandDetails;
         payloadToSave.description = JSON.stringify({ ...fullLandDetails, __is_land_plot: true });
@@ -1046,6 +1056,16 @@ export default function AddProperty({ onBack, onSave, initialData }) {
                           title="Make this the main cover image"
                         >
                           Set Cover
+                        </button>
+                      )}
+                      {isLandPlot && (
+                        <button
+                          type="button"
+                          className="image-overlay-btn"
+                          onClick={() => handleSetSketch(imgSrc)}
+                          title="Designate as Site Sketch"
+                        >
+                          {formData.site_sketch_url === imgSrc ? '✓ Sketch' : 'Set Sketch'}
                         </button>
                       )}
                       <button
