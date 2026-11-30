@@ -201,7 +201,7 @@ function extractCorridor(location) {
     return 'WEST BENGALURU';
   }
   const parts = location.split(',');
-  return (parts[parts.length > 2 ? parts.length - 2 : 0] || 'BENGALURU').trim().toUpperCase();
+  return (parts[parts.length > 2 ? parts.length - 2 : 0] || 'BENGALURU').trim().toUpperCase().replace(/BANGALORE/g, 'BENGALURU');
 }
 
 /**
@@ -355,7 +355,7 @@ function drawDisclaimerSection(doc, x, y, width, height, fontFam, isWhiteCard = 
  * REMAINS EXACTLY AS CURRENTLY APPROVED AND UNTOUCHED FOR ALL NON-PLOT PROPERTIES.
  * -----------------------------------------------------------------------------
  */
-function renderResidentialBrochure(doc, property, images, logoImg, fontFam) {
+function renderResidentialBrochure(doc, property, images, logoImg, fontFam, page4Img) {
   const [heroImg, livingImg, galleryImg1, galleryImg2] = images;
   const developer = (property.developer || 'BLX Curated Partner').toUpperCase();
   const corridor = extractCorridor(property.location);
@@ -754,24 +754,35 @@ function renderResidentialBrochure(doc, property, images, logoImg, fontFam) {
   doc.text((property.name || 'PROPERTY').toUpperCase(), 52.0, 134.6);
 
   doc.setFontSize(23.0);
-  doc.text('Real Estate', 52.0, 168.4);
+  const categoryHeading = (property.property_type || '').trim().toLowerCase() === 'commercial'
+    ? 'Commercial Spaces'
+    : ['residential', 'apartment', 'villa', 'penthouse', 'flat'].includes((property.property_type || '').trim().toLowerCase())
+      ? 'Residential Apartments'
+      : 'Real Estate';
+  doc.text(categoryHeading, 52.0, 168.4);
 
   doc.setFont(fontFam, 'normal');
   doc.setFontSize(12.0);
-  doc.text(`Smart homes on ${corridor}`, 52.0, 207.2);
+  const isCommercial = (property.property_type || '').trim().toLowerCase() === 'commercial';
+  const tagline = isCommercial
+    ? `Smart spaces in ${corridor}`
+    : `Smart homes in ${corridor}`;
+  doc.text(tagline, 52.0, 207.2);
 
   doc.setFont(fontFam, 'bold');
   doc.setFontSize(28.0);
   doc.text(cleanPrice, 52.0, 249.3);
 
-  doc.setFont(fontFam, 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(98, 109, 127);
-  doc.text(`Starting from · ${property.configuration || '1 & 2 BHK'} · ${property.property_type || 'Residential'}`, 52.0, 285.1);
+  if (!isCommercial) {
+    doc.setFont(fontFam, 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(98, 109, 127);
+    doc.text(`Starting from · ${property.configuration || '1 & 2 BHK'} · ${property.property_type || 'Residential'}`, 52.0, 285.1);
+  }
 
   // Top-Right Showcase Image [328.0, 63.89, 570.0, 420.0]
-  if (heroImg?.dataUrl) {
-    doc.addImage(heroImg.dataUrl, 'JPEG', 328.0, 63.89, 242.0, 356.0, undefined, 'FAST');
+  if (page4Img?.dataUrl) {
+    doc.addImage(page4Img.dataUrl, 'JPEG', 328.0, 63.89, 242.0, 356.0, undefined, 'FAST');
   } else {
     // Elegant corridor infrastructure panel when images are absent
     doc.setFillColor(255, 255, 255);
@@ -1680,13 +1691,14 @@ export async function generatePropertyPdf(property, options = {}) {
   // ===========================================================================
   const imageUrls = (Array.isArray(property.images) ? property.images : [])
     .filter(img => img && typeof img === 'string' && img.trim() !== '' && !img.includes('photo-1545324418-cc1a3fa10c00'));
-  const [fonts, heroImg, secImg1, secImg2, bannerImg, logoImg] = await Promise.all([
+  const [fonts, heroImg, secImg1, secImg2, bannerImg, logoImg, page4Img] = await Promise.all([
     loadFonts(),
     imageUrls[0] ? loadImage(imageUrls[0], 1090, 616) : null,
     imageUrls[1] ? loadImage(imageUrls[1], 484, 890) : null,
     imageUrls[2] ? loadImage(imageUrls[2], 520, 350) : null,
     imageUrls[3] ? loadImage(imageUrls[3], 520, 350) : (imageUrls[0] ? loadImage(imageUrls[0], 520, 350) : null),
     loadImage('/blx-logo.png', 500, 380),
+    imageUrls.length ? loadImage(imageUrls[imageUrls.length - 1], 484, 712) : null,
   ]);
 
   let fontFam = 'helvetica';
@@ -1698,7 +1710,7 @@ export async function generatePropertyPdf(property, options = {}) {
     fontFam = 'Lato';
   }
 
-  renderResidentialBrochure(doc, property, [heroImg, secImg1, secImg2, bannerImg], logoImg, fontFam);
+  renderResidentialBrochure(doc, property, [heroImg, secImg1, secImg2, bannerImg], logoImg, fontFam, page4Img);
 
   const cleanName = property.name
     ? property.name.replace(/[^a-zA-Z0-9]/g, '_').replace(/__+/g, '_')
