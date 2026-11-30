@@ -1067,7 +1067,7 @@ function drawLandPlotFooter(doc, pageNum, propertyLocation, fontFam) {
     : 'None demarcated';
   const khataStr = ld.khata_status || (statusBadges.includes('A-Khata') ? 'A-Khata, registered on E-Aasthi' : 'Clear Title');
   const totalValCrore = totalValStr.includes('Cr') ? totalValStr.replace('Cr', 'Crore') : totalValStr;
-  const formulaStr = ld.formula_display || (totalValStr && areaNumberStr !== '—' && rateStr !== 'Price on Request' ? `${totalValCrore} (${areaNumberStr} sq. ft. × ${rateStr})` : totalValCrore);
+  const formulaStr = ld.formula_display || (totalValStr && areaNumberStr !== '—' && rateStr !== 'Price on Request' ? `${totalValCrore} (${areaNumberStr} ${areaUnitStr} × ${rateStr})` : totalValCrore);
 
   // ===========================================================================
   // PAGE 1: COVER PAGE
@@ -1369,9 +1369,10 @@ function drawLandPlotFooter(doc, pageNum, propertyLocation, fontFam) {
     });
   }
 
-  // Location Thesis Callout Box (if provided)
+  // Location Thesis Callout Box (if provided) — anchored to bottom of page
   if (thesisTextP3 && thesisTextP3.trim()) {
-    const p3ThesisY = Math.max(curY3 + 8.0, 425.0);
+    // Anchor the box at the bottom, above the footer (footer line at ~772, box height 48)
+    const p3ThesisY = 712.0;
     doc.setFillColor(13, 35, 72);
     doc.roundedRect(45.2, p3ThesisY, 506.0, 48.0, 4, 4, 'F');
     doc.setFont(fontFam, 'bold');
@@ -1446,28 +1447,32 @@ function drawLandPlotFooter(doc, pageNum, propertyLocation, fontFam) {
   doc.text(`I N D I C A T I V E  ${term.toUpperCase()}  V A L U E`, tableX, valCardY);
 
   const cardBoxY = valCardY + 12.0;
+  const cardBoxH = 72.0; // taller to prevent overflow
   doc.setFillColor(255, 255, 255);
-  doc.roundedRect(tableX, cardBoxY, tableW, 52.0, 4, 4, 'F');
+  doc.roundedRect(tableX, cardBoxY, tableW, cardBoxH, 4, 4, 'F');
   doc.setDrawColor(13, 35, 72);
   doc.setLineWidth(1.4);
-  doc.roundedRect(tableX, cardBoxY, tableW, 52.0, 4, 4, 'D');
+  doc.roundedRect(tableX, cardBoxY, tableW, cardBoxH, 4, 4, 'D');
 
   doc.setFont(fontFam, 'bold');
   doc.setFontSize(20.0);
   doc.setTextColor(13, 35, 72);
-  doc.text(totalValStr, tableX + 16.0, cardBoxY + 33.0);
+  doc.text(totalValStr, tableX + 16.0, cardBoxY + 30.0);
 
   doc.setFont(fontFam, 'normal');
-  doc.setFontSize(8.0);
+  doc.setFontSize(7.5);
   doc.setTextColor(35, 39, 45);
   const summaryParts = [
-    areaNumberStr !== '—' ? `${areaNumberStr} sq. ft.` : '',
+    areaNumberStr !== '—' ? `${areaNumberStr} ${areaUnitStr}` : '',
     rateStr !== 'Price on Request' ? `${rateStr}/sq. ft.` : '',
     `${facingVal}-facing`,
     khataStr ? khataStr.split(',')[0].trim() : ''
   ].filter(Boolean);
   const summaryLine = summaryParts.join(' · ');
-  doc.text(summaryLine, tableX + 190.0, cardBoxY + 31.0);
+  // Wrap summary line inside card width (right portion)
+  const summaryMaxW = tableW - 190.0 - 16.0;
+  const summaryLines2 = doc.splitTextToSize(summaryLine, summaryMaxW);
+  doc.text(summaryLines2.slice(0, 2), tableX + 190.0, cardBoxY + 28.0, { lineHeightFactor: 1.4 });
 
   drawLandPlotFooter(doc, 4, primaryLocation, fontFam);
 
@@ -1561,7 +1566,7 @@ function drawLandPlotFooter(doc, pageNum, propertyLocation, fontFam) {
   doc.setFontSize(8.2);
   doc.setTextColor(35, 39, 45);
 
-  const p5Para1 = `This document has been prepared by BLX Realty (trading as PallMall Property Experts Private Limited) on behalf of the seller, based on information, survey sketches, and feasibility data provided by the owning party, as of ${dateStr}. It is intended to give prospective investors a general overview of the ${primaryLocation} ${term.toLowerCase()} parcel for evaluation purposes only.`;
+  const p5Para1 = `This document has been prepared by BLX Realty on behalf of the seller, based on information, survey sketches, and feasibility data provided by the owning party, as of ${dateStr}. It is intended to give prospective investors a general overview of the ${primaryLocation} ${term.toLowerCase()} parcel for evaluation purposes only.`;
   const p5Para2 = `${term} area, dimensions, buffer zone, Khata status, pricing, and all feasibility estimates referenced in this document are indicative and provided by the seller or third-party feasibility sources; BLX Realty has not independently verified title, survey measurements, zoning entitlements, or financial projections, which remain subject to change and independent confirmation.`;
   const p5Para3 = `This document does not constitute legal, financial, tax, or investment advice, and should not be relied upon as the sole basis for any purchase or investment decision. Prospective investors should conduct independent, site-specific due diligence — including title search, survey verification, khata confirmation, zoning checks, and independent feasibility review — and consult qualified legal and financial counsel before committing capital. BLX Realty, its officers, employees, and affiliates accept no liability for any loss or damage arising directly or indirectly from reliance on the information contained in this document.`;
 
