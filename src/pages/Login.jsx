@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
-import { Lock, Mail, ArrowRight, AlertCircle, KeyRound, CheckCircle2, ArrowLeft, RefreshCw } from 'lucide-react';
+import { Lock, Mail, ArrowRight, AlertCircle, KeyRound, CheckCircle2, ArrowLeft, RefreshCw, Eye, EyeOff } from 'lucide-react';
 
 export default function Login({ onBrowseAsGuest }) {
-  const { login } = useAuth();
+  const { login, sessionExpiredMessage, clearSessionExpiredMessage } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -141,8 +142,8 @@ export default function Login({ onBrowseAsGuest }) {
           </div>
         )}
 
-        {/* Error message */}
-        {error && (
+        {/* Error / Session Expired message */}
+        {(error || sessionExpiredMessage) && (
           <div style={{
             background: 'var(--danger-bg)',
             border: '1px solid var(--danger-border)',
@@ -156,7 +157,7 @@ export default function Login({ onBrowseAsGuest }) {
             gap: '0.5rem'
           }}>
             <AlertCircle size={16} style={{ flexShrink: 0 }} />
-            <span>{error}</span>
+            <span>{error || sessionExpiredMessage}</span>
           </div>
         )}
 
@@ -351,15 +352,36 @@ export default function Login({ onBrowseAsGuest }) {
                 </div>
                 <div style={{ position: 'relative' }}>
                   <input
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     className="form-input"
-                    style={{ width: '100%', paddingLeft: '2.5rem' }}
+                    style={{ width: '100%', paddingLeft: '2.5rem', paddingRight: '2.5rem' }}
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
                   />
                   <Lock size={16} style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    style={{
+                      position: 'absolute',
+                      right: '0.75rem',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      cursor: 'pointer',
+                      color: 'var(--text-muted)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
                 </div>
               </div>
 

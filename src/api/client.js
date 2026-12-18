@@ -7,6 +7,19 @@ function getAuthHeader() {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+async function authFetch(url, init = {}) {
+  const hasToken = !!localStorage.getItem('blx_auth_token');
+  const res = await fetch(url, init);
+  if (hasToken && typeof window !== 'undefined') {
+    if (res.status === 401) {
+      window.dispatchEvent(new CustomEvent('blx:session-expired'));
+    } else if (res.ok) {
+      window.dispatchEvent(new CustomEvent('blx:api-activity'));
+    }
+  }
+  return res;
+}
+
 export const api = {
   // Authentication
   async login(email, password) {
@@ -43,12 +56,22 @@ export const api = {
   },
 
   async getMe() {
-    const res = await fetch(`${API_BASE}/auth/me`, {
+    const res = await authFetch(`${API_BASE}/auth/me`, {
       headers: { ...getAuthHeader() },
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Session invalid');
     return data.user;
+  },
+
+  async refreshSession() {
+    const res = await authFetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      headers: { ...getAuthHeader() },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Session expired');
+    return data;
   },
 
   async logout() {
@@ -64,7 +87,7 @@ export const api = {
 
   // Dashboard Stats
   async getStats() {
-    const res = await fetch(`${API_BASE}/properties/stats`, {
+    const res = await authFetch(`${API_BASE}/properties/stats`, {
       headers: { ...getAuthHeader() },
     });
     const data = await res.json();
@@ -81,7 +104,7 @@ export const api = {
       }
     });
 
-    const res = await fetch(`${API_BASE}/properties?${query.toString()}`, {
+    const res = await authFetch(`${API_BASE}/properties?${query.toString()}`, {
       headers: { ...getAuthHeader() },
     });
     const data = await res.json();
@@ -90,7 +113,7 @@ export const api = {
   },
 
   async getProperty(id) {
-    const res = await fetch(`${API_BASE}/properties/${id}`, {
+    const res = await authFetch(`${API_BASE}/properties/${id}`, {
       headers: { ...getAuthHeader() },
     });
     const data = await res.json();
@@ -99,7 +122,7 @@ export const api = {
   },
 
   async createProperty(propertyData) {
-    const res = await fetch(`${API_BASE}/properties`, {
+    const res = await authFetch(`${API_BASE}/properties`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -113,7 +136,7 @@ export const api = {
   },
 
   async updateProperty(id, propertyData) {
-    const res = await fetch(`${API_BASE}/properties/${id}`, {
+    const res = await authFetch(`${API_BASE}/properties/${id}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -127,7 +150,7 @@ export const api = {
   },
 
   async updateStatus(id, status) {
-    const res = await fetch(`${API_BASE}/properties/${id}/status`, {
+    const res = await authFetch(`${API_BASE}/properties/${id}/status`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -142,7 +165,7 @@ export const api = {
 
   // Soft delete / Move to Archive
   async deleteProperty(id) {
-    const res = await fetch(`${API_BASE}/properties/${id}`, {
+    const res = await authFetch(`${API_BASE}/properties/${id}`, {
       method: 'DELETE',
       headers: { ...getAuthHeader() },
     });
@@ -162,7 +185,7 @@ export const api = {
       query.append('search', search.trim());
     }
 
-    const res = await fetch(`${API_BASE}/properties/archived?${query.toString()}`, {
+    const res = await authFetch(`${API_BASE}/properties/archived?${query.toString()}`, {
       headers: { ...getAuthHeader() },
     });
     const data = await res.json();
@@ -171,7 +194,7 @@ export const api = {
   },
 
   async restoreProperty(id) {
-    const res = await fetch(`${API_BASE}/properties/${id}/restore`, {
+    const res = await authFetch(`${API_BASE}/properties/${id}/restore`, {
       method: 'POST',
       headers: { ...getAuthHeader() },
     });
@@ -181,7 +204,7 @@ export const api = {
   },
 
   async deletePermanently(id) {
-    const res = await fetch(`${API_BASE}/properties/${id}/permanent`, {
+    const res = await authFetch(`${API_BASE}/properties/${id}/permanent`, {
       method: 'DELETE',
       headers: { ...getAuthHeader() },
     });
@@ -192,7 +215,7 @@ export const api = {
 
   // Staff / Employee Account Management (Admin Only)
   async getUsers() {
-    const res = await fetch(`${API_BASE}/users`, {
+    const res = await authFetch(`${API_BASE}/users`, {
       headers: { ...getAuthHeader() },
     });
     const data = await res.json();
@@ -201,7 +224,7 @@ export const api = {
   },
 
   async createUser(userData) {
-    const res = await fetch(`${API_BASE}/users`, {
+    const res = await authFetch(`${API_BASE}/users`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -215,7 +238,7 @@ export const api = {
   },
 
   async updateUser(id, userData) {
-    const res = await fetch(`${API_BASE}/users/${id}`, {
+    const res = await authFetch(`${API_BASE}/users/${id}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -229,7 +252,7 @@ export const api = {
   },
 
   async deleteUser(id) {
-    const res = await fetch(`${API_BASE}/users/${id}`, {
+    const res = await authFetch(`${API_BASE}/users/${id}`, {
       method: 'DELETE',
       headers: { ...getAuthHeader() },
     });
@@ -239,7 +262,7 @@ export const api = {
   },
 
   async adminResetPassword(id, newPassword) {
-    const res = await fetch(`${API_BASE}/users/${id}/reset-password`, {
+    const res = await authFetch(`${API_BASE}/users/${id}/reset-password`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -254,7 +277,7 @@ export const api = {
 
   // Supabase Storage
   async uploadAsset(dataUrl, fileName = '', bucket = 'property-images') {
-    const res = await fetch(`${API_BASE}/storage/upload`, {
+    const res = await authFetch(`${API_BASE}/storage/upload`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -268,7 +291,7 @@ export const api = {
   },
 
   async getStorageBuckets() {
-    const res = await fetch(`${API_BASE}/storage/buckets`, {
+    const res = await authFetch(`${API_BASE}/storage/buckets`, {
       headers: { ...getAuthHeader() },
     });
     const data = await res.json();

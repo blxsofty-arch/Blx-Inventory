@@ -7,11 +7,13 @@ import { supabase } from './supabase.js';
 const router = express.Router();
 
 // Active sessions cache in memory for low-latency requests
-// Value: { id, email, name, role, createdAt }
+// Value: { id, email, name, role, createdAt, lastActivityAt, lastDbSyncMs }
 export const activeSessions = new Map();
 
-// 7 days maximum session lifetime
-const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+// 60 minutes inactivity-based session timeout
+export const SESSION_INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
+// Sync sliding activity timestamp to Supabase at most once per 30s on bursts
+const DB_ACTIVITY_SYNC_INTERVAL_MS = 30 * 1000;
 
 // Rate limiting: 10 login requests per 15 minutes per IP
 export const loginLimiter = rateLimit({
@@ -33,9 +35,10 @@ export const recoveryLimiter = rateLimit({
 
 /**
  * Extracts and verifies the current session user from the Authorization header.
- * Enforces automatic 7-day session expiration and database synchronization.
+ * Enforces a 60-minute inactivity timeout and refreshes the existing session's
+ * last-activity timestamp in memory and Supabase staff_sessions.
  */
-export async function getSessionUser(req) {
+export async function getSessionUser(req, options = {}) {
   const authHeader = req.headers.authorization;
   if (!authHeader) return null;
 
@@ -43,20 +46,47 @@ export async function getSessionUser(req) {
   if (!token) return null;
 
   const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const cutoffIso = new Date(now - SESSION_INACTIVITY_TIMEOUT_MS).toISOString();
 
   // 1. Check in-memory session cache
   const cached = activeSessions.get(token);
   if (cached) {
-    if (cached.createdAt && (now - new Date(cached.createdAt).getTime() > SESSION_MAX_AGE_MS)) {
-      activeSessions.delete(token);
-      try {
-        await supabase.from('staff_sessions').delete().eq('token', token);
-      } catch (e) {
-        // Ignore
+    const lastActivityMs = cached.lastActivityAt
+      ? new Date(cached.lastActivityAt).getTime()
+      : (cached.createdAt ? new Date(cached.createdAt).getTime() : 0);
+
+    if (lastActivityMs && !Number.isNaN(lastActivityMs) && (now - lastActivityMs < SESSION_INACTIVITY_TIMEOUT_MS)) {
+      cached.lastActivityAt = nowIso;
+
+      if (options.forceSync || now - (cached.lastDbSyncMs || 0) >= DB_ACTIVITY_SYNC_INTERVAL_MS) {
+        try {
+          const { data: updatedSession, error: updateErr } = await supabase
+            .from('staff_sessions')
+            .update({ created_at: nowIso })
+            .eq('token', token)
+            .gt('created_at', cutoffIso)
+            .select('token')
+            .maybeSingle();
+
+          if (!updateErr) {
+            if (!updatedSession) {
+              activeSessions.delete(token);
+              await supabase.from('staff_sessions').delete().eq('token', token);
+              return null;
+            }
+            cached.lastDbSyncMs = now;
+          }
+        } catch (e) {
+          // Ignore transient DB sync errors when in-memory session is valid
+        }
       }
-      return null;
+
+      return cached;
     }
-    return cached;
+
+    // Expired in memory (or stale cache): drop cache entry and verify against DB
+    activeSessions.delete(token);
   }
 
   // 2. Check Supabase staff_sessions table
@@ -71,8 +101,9 @@ export async function getSessionUser(req) {
       return null;
     }
 
-    // Enforce 7-day session expiration
-    if (session.created_at && (now - new Date(session.created_at).getTime() > SESSION_MAX_AGE_MS)) {
+    // Enforce 60-minute inactivity expiration
+    const lastActivityMs = session.created_at ? new Date(session.created_at).getTime() : 0;
+    if (!lastActivityMs || Number.isNaN(lastActivityMs) || (now - lastActivityMs >= SESSION_INACTIVITY_TIMEOUT_MS)) {
       activeSessions.delete(token);
       await supabase.from('staff_sessions').delete().eq('token', token);
       return null;
@@ -92,6 +123,21 @@ export async function getSessionUser(req) {
       return null;
     }
 
+    // Atomically refresh the existing session's activity timestamp in DB
+    const { data: refreshed, error: refreshErr } = await supabase
+      .from('staff_sessions')
+      .update({ created_at: nowIso })
+      .eq('token', token)
+      .gt('created_at', cutoffIso)
+      .select('token')
+      .maybeSingle();
+
+    if (!refreshErr && !refreshed) {
+      activeSessions.delete(token);
+      await supabase.from('staff_sessions').delete().eq('token', token);
+      return null;
+    }
+
     const finalRole = user.role || session.role;
     const normalizedRole = finalRole.toUpperCase() === 'ADMIN' ? 'ADMIN' : 'EMPLOYEE';
     const verifiedUser = {
@@ -100,6 +146,8 @@ export async function getSessionUser(req) {
       name: user.name || session.name,
       role: normalizedRole,
       createdAt: session.created_at,
+      lastActivityAt: nowIso,
+      lastDbSyncMs: now,
     };
 
     activeSessions.set(token, verifiedUser);
@@ -208,6 +256,8 @@ router.post('/login', loginLimiter, async (req, res) => {
       name: user.name,
       role: normalizedRole,
       createdAt,
+      lastActivityAt: createdAt,
+      lastDbSyncMs: Date.now(),
     };
 
     // Store in-memory cache
@@ -245,9 +295,9 @@ router.post('/login', loginLimiter, async (req, res) => {
 
 // GET /api/auth/me
 router.get('/me', async (req, res) => {
-  const user = await getSessionUser(req);
+  const user = await getSessionUser(req, { forceSync: true });
   if (!user) {
-    return res.status(401).json({ error: 'Session expired or invalid' });
+    return res.status(401).json({ error: 'Your session has expired. Please log in again.' });
   }
   return res.json({
     user: {
@@ -256,6 +306,18 @@ router.get('/me', async (req, res) => {
       name: user.name,
       role: user.role,
     },
+  });
+});
+
+// POST /api/auth/refresh - Validates active session and extends inactivity window in DB
+router.post('/refresh', async (req, res) => {
+  const user = await getSessionUser(req, { forceSync: true });
+  if (!user) {
+    return res.status(401).json({ error: 'Your session has expired. Please log in again.' });
+  }
+  return res.json({
+    ok: true,
+    expiresAt: new Date(Date.now() + SESSION_INACTIVITY_TIMEOUT_MS).toISOString(),
   });
 });
 

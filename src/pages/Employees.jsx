@@ -17,6 +17,7 @@ import {
   User,
   Shield,
   Eye,
+  EyeOff,
   Key
 } from 'lucide-react';
 
@@ -41,6 +42,7 @@ export default function Employees() {
   });
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showAddPassword, setShowAddPassword] = useState(false);
 
   const fetchUsers = async () => {
     try {
@@ -70,6 +72,7 @@ export default function Employees() {
       role: 'EMPLOYEE',
     });
     setFormError('');
+    setShowAddPassword(false);
     setShowAddModal(true);
   };
 
@@ -618,15 +621,36 @@ export default function Employees() {
                 <label className="form-label">Initial Password</label>
                 <div style={{ position: 'relative' }}>
                   <input
-                    type="password"
+                    type={showAddPassword ? 'text' : 'password'}
                     className="form-input"
-                    style={{ width: '100%', paddingLeft: '2.5rem' }}
+                    style={{ width: '100%', paddingLeft: '2.5rem', paddingRight: '2.5rem' }}
                     placeholder="••••••••"
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                     required
                   />
                   <Key size={16} style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                  <button
+                    type="button"
+                    onClick={() => setShowAddPassword((prev) => !prev)}
+                    aria-label={showAddPassword ? 'Hide password' : 'Show password'}
+                    style={{
+                      position: 'absolute',
+                      right: '0.75rem',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      cursor: 'pointer',
+                      color: 'var(--text-muted)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    {showAddPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
                 </div>
               </div>
 
